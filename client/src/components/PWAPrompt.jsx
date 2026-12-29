@@ -81,7 +81,7 @@ const PWAPrompt = () => {
   // Notification ask banner (shown first if install not visible)
   if (showNotifAsk && !showInstall) {
     return (
-      <div className="fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-bottom-4 duration-300">
+      <div className="fixed bottom-[92px] md:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-bottom-4 duration-300">
         <div className="bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl shadow-soft-lg p-4 flex items-start gap-3">
           <div className="p-2 rounded-xl bg-primary/10 flex-shrink-0">
             <Bell className="w-5 h-5 text-primary" />
@@ -115,7 +115,7 @@ const PWAPrompt = () => {
   // Install banner
   if (showInstall) {
     return (
-      <div className="fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-bottom-4 duration-300">
+      <div className="fixed bottom-[92px] md:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-bottom-4 duration-300">
         <div className="bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl shadow-soft-lg p-4 flex items-start gap-3">
           <div className="p-2 rounded-xl bg-primary/10 flex-shrink-0">
             <Smartphone className="w-5 h-5 text-primary" />

@@ -1,47 +1,29 @@
 // client/src/components/IncomingCallModal.jsx
-import React, { useEffect, useRef } from "react";
-import { Phone, PhoneOff, Video } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { MessageSquare, Phone, PhoneOff, Video } from "lucide-react";
 import Avatar from "./Avatar";
 import { useCall } from "../context/CallContext";
 import { useSocket } from "../context/SocketContext";
+import api from "../api/client";
+import { startRinging } from "../utils/ring";
+import { toast } from "../utils/toast";
 
 const IncomingCallModal = () => {
   const { incomingCall, acceptCall, declineCall } = useCall();
   const { socket } = useSocket();
-  const ringRef = useRef(null);
+  const [quick, setQuick] = useState(false);
 
-  // Acknowledge receipt to server so caller gets "Ringing" status
-  useEffect(() => {
-    if (!incomingCall || !socket) return;
-    // The server used socket.timeout().emit(..., ack) — the client-side ack is
-    // sent automatically by Socket.IO when the event handler runs with an ack arg.
-    // This effect is a no-op here because we handle it in the socket.on listener below.
-  }, [incomingCall, socket]);
+  useEffect(() => { setQuick(false); return incomingCall ? startRinging() : undefined; }, [incomingCall]);
 
-  useEffect(() => {
-    if (!incomingCall) return;
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    let stopped = false;
-    const ring = () => {
-      if (stopped) return;
-      const osc  = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.frequency.value = 440;
-      gain.gain.setValueAtTime(0.25, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
-      osc.start(ctx.currentTime);
-      osc.stop(ctx.currentTime + 0.4);
-      ringRef.current = setTimeout(ring, 1200);
-    };
-    ring();
-    return () => {
-      stopped = true;
-      clearTimeout(ringRef.current);
-      ctx.close().catch(() => {});
-    };
-  }, [incomingCall]);
+  // Turn the call down and say why, in the chat
+  const declineWith = async (text) => {
+    const { callerId } = incomingCall;
+    declineCall();
+    try {
+      const { conversation } = await api.post("/conversations", { participantId: callerId });
+      socket.emit("send_message", { conversationId: conversation._id || conversation.id, content: text, tempId: Date.now() * 100 });
+    } catch { toast("Couldn't send the message"); }
+  };
 
   if (!incomingCall) return null;
 
@@ -82,6 +64,16 @@ const IncomingCallModal = () => {
               />
             ))}
           </div>
+
+          {quick ? (
+            <div className="w-full mb-6 space-y-2">
+              {["Can't talk now. What's up?", "I'll call you back.", "I'm on my way.", "Can I call you later?"].map((t) => (
+                <button key={t} type="button" onClick={() => declineWith(t)} className="w-full py-2.5 rounded-2xl bg-white/10 text-white text-sm font-medium">{t}</button>
+              ))}
+            </div>
+          ) : (
+            <button type="button" onClick={() => setQuick(true)} className="mb-6 flex items-center gap-1.5 text-sm font-medium text-white/70"><MessageSquare className="w-4 h-4" /> Reply with a message</button>
+          )}
 
           <div className="flex items-center justify-around w-full px-4">
             <div className="flex flex-col items-center gap-2">

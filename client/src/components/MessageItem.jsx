@@ -1,16 +1,26 @@
 // client/src/components/MessageItem.jsx
-import React, { useState, useRef, useEffect, useCallback } from "react";
-import { createPortal } from "react-dom";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   Check, CheckCheck, Play, Pause,
-  FileText, Download, Trash2, X, Maximize2,
-  File, AlertCircle, Loader2, Mic, CornerUpLeft, Pencil, Ban,
-  Phone, Video, PhoneMissed, PhoneIncoming, PhoneOutgoing
+  FileText, Download, Trash2, Maximize2,
+  AlertCircle, Loader2, CornerUpLeft, Pencil, Ban,
+  Phone, Video, PhoneMissed, PhoneIncoming, PhoneOutgoing, MoreHorizontal, SmilePlus, Star, Forward, Clock, RotateCw, ChevronDown
 } from "lucide-react";
 import Avatar from "./Avatar";
 import MediaLightbox from "./MediaLightbox";
 import LocationMessageBubble from "./LocationMessageBubble";
-import { useChat } from "../context/ChatContext";
+import Owl from "./Owl";
+import MessageMenu, { canEdit, DeleteSheet } from "./chat/MessageMenu";
+import FormattedText from "./chat/FormattedText";
+import { ContactCard, EventCard, PollCard, StatusQuote, VideoNote, ViewOnceCard } from "./chat/cards";
+import EmojiPicker, { Theme as EmojiTheme } from "emoji-picker-react";
+import { Sheet } from "./ui/Sheet";
+import { useChat, bubbleStyle, quoteOf, statusIn } from "../context/ChatContext";
+import { isHoot, isJumboEmoji } from "../utils/moments";
+import { isSticker, isVideoNote, previewOf, richOfMessage } from "../utils/rich";
+import { useChatStore } from "../utils/chatStore";
+import { useFeature } from "../utils/features";
+import { auraFor } from "../utils/aura";
 import { useBackClose } from "../hooks/useBackClose";
 import { haptic } from "../utils/haptics";
 
@@ -39,6 +49,16 @@ const fmtTime = (s) => {
 
 const SPEEDS = [1, 1.5, 2];
 
+// Bar heights are decorative, but steady for each message
+const barsFor = (id = "") => {
+  let seed = 7;
+  for (const ch of id) seed = (seed * 33 + ch.charCodeAt(0)) >>> 0;
+  return Array.from({ length: 30 }, (_, i) => {
+    seed = (seed * 1103515245 + 12345) >>> 0;
+    return 24 + ((seed >>> 16) % 52) * (0.6 + 0.4 * Math.sin((i / 29) * Math.PI)) + 12;
+  });
+};
+
 const VoicePlayer = ({ message, isMe }) => {
   const audioRef = useRef(null);
   const [isPlaying,   setIsPlaying]   = useState(false);
@@ -48,6 +68,7 @@ const VoicePlayer = ({ message, isMe }) => {
   );
   const [speedIdx, setSpeedIdx] = useState(0);  // index into SPEEDS
   const speed = SPEEDS[speedIdx];
+  const bars = useMemo(() => barsFor(message.id), [message.id]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -112,30 +133,15 @@ const VoicePlayer = ({ message, isMe }) => {
           : <Play  className="w-4 h-4 fill-current ml-0.5" />}
       </button>
 
-      <div className="flex-1 space-y-1 min-w-0">
-        {/* Seek bar */}
-        <div
-          className={`h-1.5 rounded-full cursor-pointer overflow-hidden ${isMe ? "bg-white/25" : "bg-primary/20 dark:bg-secondary/20"}`}
-          onClick={seek}
-          onTouchStart={seek}
-        >
-          <div
-            className={`h-full rounded-full transition-all ${isMe ? "bg-white/80" : "bg-primary dark:bg-secondary"}`}
-            style={{ width: `${pct}%` }}
+      {/* Waveform doubles as the seek bar */}
+      <div className="flex-1 flex items-center gap-[2px] h-8 cursor-pointer" onClick={seek} onTouchStart={seek}>
+        {bars.map((h, i) => (
+          <span
+            key={i}
+            className={`flex-1 min-w-[2px] rounded-full transition-opacity ${isMe ? "bg-white" : "bg-primary dark:bg-secondary"}`}
+            style={{ height: `${h}%`, opacity: (i / bars.length) * 100 < pct ? 1 : 0.35 }}
           />
-        </div>
-        {/* Animated waveform bars */}
-        <div className="flex items-center gap-px h-4">
-          {[40,65,30,85,95,45,60,75,35,90,50,70,80,40,60,30].map((h, i) => (
-            <span
-              key={i}
-              className={`w-1 rounded-full ${
-                isMe ? "bg-white/60" : "bg-primary/50 dark:bg-secondary/50"
-              } ${isPlaying ? "animate-pulse" : ""}`}
-              style={{ height: `${h}%` }}
-            />
-          ))}
-        </div>
+        ))}
       </div>
 
       {/* Time */}
@@ -185,9 +191,11 @@ const CallMessage = ({ message, isMe, onCallback }) => {
     label = isIncoming ? "Incoming call" : "Outgoing call";
   } else {
     Icon  = Phone;
-    color = "text-white/50";
+    color = "opacity-60";
     label = "Call";
   }
+
+  if (isMe) color = "text-white"; // sits on the coloured bubble
 
   const dur = fmtDuration(cd.duration);
 
@@ -199,28 +207,70 @@ const CallMessage = ({ message, isMe, onCallback }) => {
     >
       <div className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${
         isMissed
-          ? "bg-rose-500/20"
-          : "bg-emerald-500/20"
+          ? (isMe ? "bg-white/20" : "bg-rose-500/20")
+          : (isMe ? "bg-white/20" : "bg-emerald-500/20")
       }`}>
         {isVideo
           ? <Video className={`w-4 h-4 ${color}`} />
           : <Icon className={`w-4 h-4 ${color}`} />}
       </div>
       <div className="flex-1">
-        <p className={`text-xs font-semibold ${isMissed ? "text-rose-400" : "text-emerald-400"}`}>
+        <p className={`text-xs font-semibold ${isMe ? "text-white" : isMissed ? "text-rose-500 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
           {label}
           {!isVideo && " · Voice"}
           {isVideo && " · Video"}
         </p>
         {dur && (
-          <p className="text-[10px] text-white/40 mt-0.5">{dur}</p>
+          <p className="text-[10px] opacity-60 mt-0.5">{dur}</p>
         )}
       </div>
     </div>
   );
 };
 
-const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
+const TEXT_SIZES = { s: "13px", m: "15px", l: "17px", xl: "20px" };
+
+/** A line in the middle of the chat: "Asha added Ravi", "Ravi pinned a message"… */
+const Notice = ({ id, children, onClick }) => (
+  <div className="flex justify-center my-2 px-6" data-message-id={id}>
+    <button type="button" disabled={!onClick} onClick={onClick} className="px-3 py-1.5 rounded-2xl bg-light-surface/80 dark:bg-dark-surface/80 text-[12px] leading-snug font-medium text-light-muted dark:text-dark-muted text-center break-words max-w-full">
+      {children}
+    </button>
+  </div>
+);
+
+const MessageItem = (props) => {
+  const { message, isMe } = props;
+  const { selectedIds, toggleSelected, currentUser } = useChat();
+  const rich = message.deletedForEveryone ? null : richOfMessage(message);
+  const who = isMe ? "You" : message.senderName || props.participant?.displayName || "Someone";
+  if (message.type === "system") {
+    // "Asha added Ravi" reads "You added Ravi" for Asha
+    const mine = currentUser?.displayName;
+    return <Notice id={message.id}>{isMe && mine && message.text.startsWith(`${mine} `) ? `You ${message.text.slice(mine.length + 1)}` : message.text}</Notice>;
+  }
+  if (rich?.kind === "pin" || rich?.kind === "unpin") {
+    return <Notice id={message.id} onClick={() => props.onJump(message.replyTo.messageId)}>📌 {who} {rich.kind === "pin" ? "pinned" : "unpinned"} “{previewOf(message.replyTo.messageType, message.replyTo.content).slice(0, 60)}”</Notice>;
+  }
+  if (rich?.kind === "timer") {
+    return <Notice id={message.id} onClick={props.onTimer}>⏳ {who} {rich.secs ? `turned on disappearing messages. New ones go after ${{ 86400: "24 hours", 604800: "7 days", 7776000: "90 days" }[rich.secs]}.` : "turned off disappearing messages."}</Notice>;
+  }
+  if (!selectedIds.length) return <Bubble {...props} rich={rich} />;
+  const on = selectedIds.includes(message.id);
+  return (
+    <div
+      role="checkbox" aria-checked={on} tabIndex={0}
+      onClick={() => { haptic.light(); toggleSelected(message.id); }}
+      onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggleSelected(message.id); } }}
+      className={`relative -mx-4 px-4 md:-mx-8 md:px-8 pl-11 cursor-pointer transition-colors ${on ? "bg-primary/15" : ""}`}
+    >
+      <span className={`absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center ${on ? "dusk-fill" : "border-2 border-light-muted/50 dark:border-dark-muted/50"}`}>{on && <Check className="w-3.5 h-3.5" />}</span>
+      <div className="pointer-events-none"><Bubble {...props} rich={rich} /></div>
+    </div>
+  );
+};
+
+const Bubble = ({ message, rich, onJump, isMe, participant, customBubbleColor, isFirstInGroup = true, isLastInGroup = true }) => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -241,10 +291,23 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
   const pickerRef       = useRef(null);
   const pickerParentRef = useRef(null);
   const editTextareaRef = useRef(null);
-  const { deleteMessage, editMessage, reactToMessage, activeConversationId, currentUser, setReplyingTo, stopLiveLocationTracking } = useChat();
+  const { editMessage, reactToMessage, activeConversationId, activeConversation, currentUser, setReplyingTo, stopLiveLocationTracking, retryMessage } = useChat();
+  const [showMenu, setShowMenu] = useState(false);
+  const [showEveryEmoji, setShowEveryEmoji] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const starred = useChatStore((s) => Boolean(s.starred[message.id]));
+  const textSize = useChatStore((s) => s.textSize);
+  const anyEmoji = useFeature("groups");
+  const inGroup = Boolean(activeConversation?.isGroup);
+  const author = inGroup && !isMe
+    ? { displayName: message.senderName, avatar: message.senderAvatar }
+    : participant;
+  const status = statusIn(activeConversation, message, currentUser?.id);
+  const names = useMemo(() => (inGroup ? ["all", ...activeConversation.members.map((m) => m.displayName)].filter((n) => message.text?.includes(`@${n}`)) : []), [inGroup, activeConversation?.members, message.text]);
+  const mayReply = !(inGroup && activeConversation.settings?.send === "admins" && !activeConversation.isAdmin);
+  const startReply = () => setReplyingTo(quoteOf({ ...message, senderName: isMe ? currentUser?.displayName : author?.displayName }));
 
   useBackClose(lightboxOpen, () => setLightboxOpen(false));
-  useBackClose(showDeleteConfirm, () => setShowDeleteConfirm(false));
   useBackClose(showReactionPicker, () => { setShowReactionPicker(false); setShowAllReactions(false); });
 
   // Close picker on outside click/tap (mobile long-press state)
@@ -256,12 +319,10 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
         setShowAllReactions(false);
       }
     };
-    document.addEventListener("mousedown", handler);
-    document.addEventListener("touchstart", handler);
-    return () => {
-      document.removeEventListener("mousedown", handler);
-      document.removeEventListener("touchstart", handler);
-    };
+    // pointerdown, not mousedown: lifting the finger after a long press can fire a
+    // late mousedown, which would close the menu it just opened
+    document.addEventListener("pointerdown", handler);
+    return () => document.removeEventListener("pointerdown", handler);
   }, [showReactionPicker]);
 
   // Reset expanded state when pill hides
@@ -328,8 +389,17 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
     }
   }, []);
 
-  const handleTouchEnd = useCallback(() => {
+  const handleTouchEnd = useCallback((e) => {
     clearTimeout(longPressTimer.current);
+    // A swipe to the left opens the menu
+    const began = swipeStartRef.current;
+    const dx = began ? e.changedTouches[0].clientX - began.x : 0;
+    if (dx < -60 && Math.abs(e.changedTouches[0].clientY - began.y) < 30) {
+      swipeStartRef.current = null;
+      haptic.medium();
+      setShowMenu(true);
+      return;
+    }
     const start = swipeStartRef.current;
     const finalSwipe = swipeOffsetRef.current;
     swipeStartRef.current = null;
@@ -337,14 +407,7 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
     setSwipeOffset(0);
 
     if (finalSwipe >= 42) {
-      setReplyingTo({
-        messageId:   message.id,
-        senderId:    message.senderId,
-        senderName:  isMe ? (currentUser?.displayName || "You") : (participant?.displayName || "User"),
-        content:     message.text    || "",
-        messageType: message.type    || "text",
-        mediaUrl:    message.mediaUrl || null
-      });
+      if (mayReply) startReply();
       return;
     }
 
@@ -357,7 +420,7 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
         lastTapRef.current = now;
       }
     }
-  }, [setReplyingTo, message, isMe, currentUser, participant, triggerDoubleTapHeart]);
+  }, [setReplyingTo, message, isMe, currentUser, participant, triggerDoubleTapHeart, mayReply]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleReact = useCallback((emoji) => {
     haptic.light();
@@ -366,16 +429,7 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
     setShowAllReactions(false);
   }, [reactToMessage, activeConversationId, message.id]);
 
-  const scrollToMessage = (messageId) => {
-    if (!messageId) return;
-    const el = document.querySelector(`[data-message-id="${messageId}"]`);
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
-    el.animate(
-      [{ backgroundColor: "rgba(99,102,241,0.25)" }, { backgroundColor: "transparent" }],
-      { duration: 1200, easing: "ease-out" }
-    );
-  };
+  const scrollToMessage = onJump;
 
   // Edit handlers
   const handleStartEdit = useCallback(() => {
@@ -425,13 +479,17 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
   }, {});
   const myReaction = (message.reactions || []).find(r => r.userId === currentUser?.id)?.emoji;
 
-  const handleDelete = (deleteForEveryone = false) => {
-    haptic.heavy();
-    deleteMessage(activeConversationId, message.id, deleteForEveryone);
-    setShowDeleteConfirm(false);
-  };
-
   const isSending = message.status === "sending";
+  const isFailed = message.status === "failed";
+  const isText = (!message.type || message.type === "text") && !message.viewOnce && !rich;
+  const sticker = message.type === "image" && isSticker(message.originalFileName);
+  const videoNote = message.type === "video" && isVideoNote(message.originalFileName);
+  const hoot = isText && isHoot(message.text);
+  // Hoots and one-to-three-emoji messages stand on their own, without a bubble
+  const bare = sticker || videoNote || (isText && !isEditing && !message.replyTo && !message.statusReply && !message.forwarded && (hoot || isJumboEmoji(message.text)));
+  const corners = isMe
+    ? `${isFirstInGroup ? "" : "rounded-tr-md"} ${isLastInGroup ? "rounded-br-sm" : "rounded-br-md"}`
+    : `${isFirstInGroup ? "" : "rounded-tl-md"} ${isLastInGroup ? "rounded-bl-sm" : "rounded-bl-md"}`;
 
   // ── Call message (distinct timeline entry) ────────────────────────────────
   if (message.type === "call") {
@@ -443,9 +501,9 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
         <div className={`flex items-center gap-3 px-4 py-2.5 rounded-2xl max-w-[280px] shadow-soft-sm ${
           isMe
             ? "text-white rounded-br-sm"
-            : "bg-[#EEEEF3] dark:bg-[#303648] text-[#292B35] dark:text-[#F5F5FA] rounded-bl-sm"
+            : "bg-light-surface dark:bg-dark-received text-light-main dark:text-dark-main rounded-bl-sm"
         }`}
-          style={{ backgroundColor: isMe ? (customBubbleColor || "#50638F") : undefined }}
+          style={isMe ? bubbleStyle(customBubbleColor) : undefined}
         >
           <CallMessage message={message} isMe={isMe} />
           <span className={`text-[10px] flex-shrink-0 self-end mb-0.5 ${
@@ -463,16 +521,16 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
     return (
       <div className={`flex items-end gap-2 my-2.5 ${isMe ? "justify-end" : "justify-start"}`} data-message-id={message.id}>
         {!isMe && (
-          <Avatar src={participant?.avatar} alt={participant?.displayName} size={32} className="mb-1" />
+          <Avatar src={author?.avatar} alt={author?.displayName} size={32} className="mb-1" />
         )}
         <div className={`max-w-[85%] sm:max-w-[70%] md:max-w-[60%] flex flex-col ${isMe ? "items-end" : "items-start"}`}>
           <div className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs italic select-none ${
             isMe
-              ? "text-white/55 border border-white/15 rounded-br-sm"
-              : "bg-[#EEEEF3] dark:bg-[#303648] text-[#292B35]/55 dark:text-[#F5F5FA]/55 rounded-bl-sm"
-          }`} style={{ backgroundColor: isMe ? "rgba(80,99,143,0.45)" : undefined }}>
+              ? "text-light-muted dark:text-dark-muted border border-light-border dark:border-dark-border rounded-br-sm"
+              : "bg-light-surface dark:bg-dark-received text-light-main/55 dark:text-dark-main/55 rounded-bl-sm"
+          }`} >
             <Ban className="w-3.5 h-3.5 flex-shrink-0 opacity-70" />
-            <span>{isMe ? "You deleted this message" : "This message was deleted"}</span>
+            <span>{message.byAdmin ? "An admin deleted this message" : isMe ? "You deleted this message" : "This message was deleted"}</span>
           </div>
         </div>
       </div>
@@ -480,7 +538,7 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
   }
 
   return (
-    <div className={`flex items-end gap-2 my-2.5 relative group animate-bubble-pop ${isMe ? "justify-end" : "justify-start"}`} data-message-id={message.id}>
+    <div className={`flex items-end gap-2 ${isLastInGroup ? "mb-2.5" : "mb-0.5"} ${isFirstInGroup ? "mt-2" : "mt-0"} relative group animate-bubble-pop ${isMe ? "justify-end" : "justify-start"}`} data-message-id={message.id}>
       {/* Live swipe-to-reply feedback indicator */}
       {swipeOffset > 8 && (
         <div
@@ -494,14 +552,18 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
         </div>
       )}
 
-      {/* Participant Avatar for incoming messages */}
+      {/* Participant Avatar for incoming messages (shown on last message in group like Insta DM) */}
       {!isMe && (
-        <Avatar
-          src={participant?.avatar}
-          alt={participant?.displayName}
-          size={32}
-          className="mb-1"
-        />
+        isLastInGroup ? (
+          <Avatar
+            src={author?.avatar}
+            alt={author?.displayName}
+            size={32}
+            className="mb-1"
+          />
+        ) : (
+          <div className="w-8 flex-shrink-0" />
+        )
       )}
 
       <div
@@ -543,8 +605,8 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                 : "opacity-0 pointer-events-none"
             }`}
           >
-            <div className="flex flex-col gap-1.5 items-stretch">
-              <div className="flex items-center gap-0.5 px-2 py-1.5 rounded-full bg-[#2a3942] dark:bg-[#1f2c34] shadow-xl border border-white/10">
+            <div className={`flex flex-col gap-1.5 items-stretch ${showReactionPicker ? "animate-insta-pop" : ""}`}>
+              <div className="flex flex-wrap w-max max-w-[86vw] items-center gap-0.5 px-2 py-1.5 rounded-[26px] bg-[#262629] dark:bg-[#1C1C20] shadow-2xl border border-white/10 backdrop-blur-md">
                 {(showAllReactions ? REACTIONS : QUICK_REACTIONS).map((emoji) => (
                   <button
                     key={emoji}
@@ -565,30 +627,28 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                 >
                   {showAllReactions ? "✕" : "+"}
                 </button>
+                {showAllReactions && anyEmoji && (
+                  <button type="button" aria-label="Any emoji" onClick={(e) => { e.stopPropagation(); setShowReactionPicker(false); setShowEveryEmoji(true); }} className="w-8 h-8 flex items-center justify-center rounded-full bg-white/10 text-white">
+                    <SmilePlus className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               {/* Mobile long-press quick actions (Reply / Edit / Unsend) */}
               {showReactionPicker && (
-                <div className={`flex items-center gap-1 px-2 py-1.5 rounded-2xl bg-[#2a3942] dark:bg-[#1f2c34] border border-white/10 shadow-xl text-xs font-semibold text-white ${isMe ? "self-end" : "self-start"}`}>
-                  <button
+                <div className={`flex items-center gap-1 px-2 py-1.5 rounded-2xl bg-[#262629] dark:bg-[#1C1C20] border border-white/10 shadow-2xl text-xs font-semibold text-white animate-insta-pop ${isMe ? "self-end" : "self-start"}`}>
+                  {mayReply && <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setReplyingTo({
-                        messageId:   message.id,
-                        senderId:    message.senderId,
-                        senderName:  isMe ? (currentUser?.displayName || "You") : (participant?.displayName || "User"),
-                        content:     message.text    || "",
-                        messageType: message.type    || "text",
-                        mediaUrl:    message.mediaUrl || null
-                      });
+                      startReply();
                       setShowReactionPicker(false);
                     }}
                     className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl hover:bg-white/10"
                   >
                     <CornerUpLeft className="w-3.5 h-3.5" /> Reply
-                  </button>
-                  {isMe && (!message.type || message.type === "text") && !isSending && (
+                  </button>}
+                  {canEdit(message, isMe) && (
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); setShowReactionPicker(false); handleStartEdit(); }}
@@ -606,6 +666,9 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                       <Trash2 className="w-3.5 h-3.5" /> Delete
                     </button>
                   )}
+                  <button type="button" onClick={(e) => { e.stopPropagation(); setShowReactionPicker(false); setShowMenu(true); }} className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl hover:bg-white/10">
+                    <MoreHorizontal className="w-3.5 h-3.5" /> More
+                  </button>
                 </div>
               )}
             </div>
@@ -620,20 +683,14 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
             >
               <button
                 type="button"
-                onClick={() => setReplyingTo({
-                  messageId:   message.id,
-                  senderId:    message.senderId,
-                  senderName:  isMe ? (currentUser?.displayName || "You") : (participant?.displayName || "User"),
-                  content:     message.text    || "",
-                  messageType: message.type    || "text",
-                  mediaUrl:    message.mediaUrl || null
-                })}
+                disabled={!mayReply}
+                onClick={() => startReply()}
                 className="p-1.5 rounded-lg bg-light-surface/90 dark:bg-dark-surface/90 text-light-muted dark:text-dark-muted hover:text-primary hover:bg-primary/10 dark:hover:bg-primary/20 shadow-soft-sm transition-colors"
                 title="Reply"
               >
                 <CornerUpLeft className="w-3.5 h-3.5" />
               </button>
-              {isMe && (!message.type || message.type === "text") && !isSending && (
+              {canEdit(message, isMe) && (
                 <button
                   type="button"
                   onClick={handleStartEdit}
@@ -653,19 +710,37 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               )}
+              <button type="button" onClick={() => setShowMenu(true)} title="More" aria-label="More" className="p-1.5 rounded-lg bg-light-surface/90 dark:bg-dark-surface/90 text-light-muted dark:text-dark-muted hover:text-primary shadow-soft-sm transition-colors">
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
 
           <div
-            className={`px-4 py-2.5 rounded-2xl shadow-soft-sm text-sm relative transition-all select-none ${
+            className={`relative transition-all select-none ${
+              bare ? "px-1" : `px-3.5 py-2 rounded-[20px] shadow-soft-sm ${corners}`
+            } ${
               isSending ? "opacity-95" : ""
             } ${
-              isMe
-                ? "text-white rounded-br-sm"
-                : "bg-[#EEEEF3] dark:bg-[#303648] text-[#292B35] dark:text-[#F5F5FA] rounded-bl-sm"
+              bare
+                ? "text-light-main dark:text-dark-main"
+                : isMe
+                ? "text-white"
+                : "bg-light-surface dark:bg-dark-received text-light-main dark:text-dark-main"
             }`}
-            style={{ backgroundColor: isMe ? (customBubbleColor || "#50638F") : undefined }}
+            style={{ fontSize: TEXT_SIZES[textSize] || TEXT_SIZES.m, ...(!bare && isMe ? bubbleStyle(customBubbleColor) : undefined) }}
           >
+            {inGroup && !isMe && isFirstInGroup && activeConversation.kind !== "channel" && (
+              <p className="text-[12px] font-bold leading-tight mb-0.5 truncate" style={{ color: `color-mix(in srgb, ${auraFor(message.senderName).a} 62%, currentColor)` }}>{message.senderName}</p>
+            )}
+            {message.forwarded && <p className={`text-[11px] italic flex items-center gap-1 mb-0.5 ${isMe && !bare ? "text-white/75" : "text-light-muted dark:text-dark-muted"}`}><Forward className="w-3 h-3" /> Forwarded</p>}
+            {message.statusReply && <StatusQuote status={message.statusReply} isMe={isMe} mine={!isMe} />}
+            {message.viewOnce && <ViewOnceCard message={message} isMe={isMe} />}
+            {rich?.kind === "poll" && <PollCard poll={rich} message={message} isMe={isMe} />}
+            {rich?.kind === "event" && <EventCard event={rich} message={message} isMe={isMe} />}
+            {rich?.kind === "contact" && <ContactCard contact={rich} isMe={isMe} />}
+            {sticker && <img src={message.mediaUrl} alt="Sticker" className="w-36 h-36 object-contain" draggable={false} />}
+            {videoNote && <VideoNote src={message.mediaUrl} />}
             {/* ── Quoted reply preview ─────────────────────────────────── */}
             {message.replyTo && (
               <div
@@ -697,7 +772,7 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
             )}
 
             {/* ── Image Message ───────────────────────────────────────── */}
-            {message.type === "image" && (
+            {message.type === "image" && !sticker && (
               <div className="space-y-2 mb-1">
                 <div
                   className="relative overflow-hidden rounded-xl cursor-pointer group/img"
@@ -733,13 +808,13 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                   )}
                 </div>
                 {message.text && (
-                  <p className="text-sm pt-1 leading-relaxed">{message.text}</p>
+                  <p className="pt-1 leading-snug whitespace-pre-wrap break-words"><FormattedText text={message.text} names={names} isMe={isMe} /></p>
                 )}
               </div>
             )}
 
             {/* ── Video Message ───────────────────────────────────────── */}
-            {message.type === "video" && (
+            {message.type === "video" && !videoNote && (
               <div className="space-y-2 mb-1">
                 <div className="overflow-hidden rounded-xl max-w-xs">
                   <video
@@ -753,7 +828,7 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                   </video>
                 </div>
                 {message.text && (
-                  <p className="text-sm pt-1 leading-relaxed">{message.text}</p>
+                  <p className="pt-1 leading-snug whitespace-pre-wrap break-words"><FormattedText text={message.text} names={names} isMe={isMe} /></p>
                 )}
               </div>
             )}
@@ -801,7 +876,7 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                     </a>
                   )}
                 </div>
-                {message.text && <p className="text-sm pt-0.5">{message.text}</p>}
+                {message.text && <p className="pt-0.5 leading-snug whitespace-pre-wrap break-words"><FormattedText text={message.text} names={names} isMe={isMe} /></p>}
               </div>
             ) : null}
 
@@ -816,7 +891,7 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
             )}
 
             {/* ── Plain Text Message ──────────────────────────────────── */}
-            {(!message.type || message.type === "text") && (
+            {isText && (
               isEditing ? (
                 <div>
                   <textarea
@@ -824,8 +899,8 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                     value={editText}
                     onChange={(e) => setEditText(e.target.value)}
                     onKeyDown={handleEditKeyDown}
-                    className={`w-full bg-transparent resize-none focus:outline-none text-sm leading-relaxed ${
-                      isMe ? "text-white placeholder:text-white/40" : "text-[#292B35] dark:text-[#F5F5FA]"
+                    className={`w-full bg-transparent resize-none focus:outline-none text-[15px] leading-relaxed ${
+                      isMe ? "text-white placeholder:text-white/40" : "text-light-main dark:text-dark-main"
                     }`}
                     style={{ minHeight: "24px", minWidth: "180px" }}
                   />
@@ -852,27 +927,56 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                   </div>
                 </div>
               ) : (
-                <p className="leading-relaxed whitespace-pre-wrap break-words">{message.text}</p>
+                hoot ? (
+                  <div className="flex flex-col items-center px-4 pt-3 pb-1">
+                    <span className="relative w-24 h-24 flex items-center justify-center">
+                      <span className="hoot-wave" />
+                      <span className="hoot-wave" />
+                      <Owl size={84} still className="hoot-owl relative" />
+                    </span>
+                    <p className="text-[13px] font-semibold mt-2">
+                      {isMe ? "You hooted" : `${author?.displayName?.split(" ")[0] || "They"} hooted${inGroup ? "" : " at you"}`}
+                    </p>
+                  </div>
+                ) : bare ? (
+                  <p className="text-[52px] leading-[1.15] whitespace-pre-wrap">{message.text}</p>
+                ) : (
+                  <p className="leading-snug whitespace-pre-wrap break-words">
+                    <FormattedText text={expanded || message.text.length < 900 ? message.text : `${message.text.slice(0, 780)}…`} names={names} isMe={isMe} />
+                    {!expanded && message.text.length >= 900 && <button type="button" onClick={(e) => { e.stopPropagation(); setExpanded(true); }} className="font-bold ml-1 underline underline-offset-2">Read more</button>}
+                    {/* keeps room on the last line for the time, which sits in the corner */}
+                    <span
+                      className={`invisible inline-block h-3 whitespace-nowrap text-[10px] pl-2.5 after:content-[attr(data-time)] ${isMe ? "pr-5" : "pr-0.5"}`}
+                      data-time={`${starred ? "★  " : ""}${message.expiresAtMs ? "◷  " : ""}${message.editedAt ? "edited  " : ""}${message.timestamp}`}
+                      aria-hidden="true"
+                    />
+                  </p>
+                )
               )
             )}
 
             {/* Timestamp + status */}
             <div
-              className={`flex items-center justify-end gap-1 mt-1 text-[10px] select-none ${
-                isMe ? "text-white/75" : "text-light-muted dark:text-dark-muted"
+              className={`flex items-center gap-1 text-[10px] select-none ${
+                bare ? (hoot ? "justify-center" : isMe ? "justify-end" : "justify-start")
+                  : isText && !isEditing ? "absolute right-3 bottom-1.5" : "justify-end mt-1"
+              } ${
+                isMe && !bare ? "text-white/80" : "text-light-muted dark:text-dark-muted"
               }`}
             >
               {isSending && <Loader2 className="w-3 h-3 animate-spin" />}
+              {starred && <Star className="w-3 h-3 fill-current" aria-label="Starred" />}
+              {message.expiresAtMs > 0 && <Clock className="w-3 h-3" aria-label="Disappears" />}
               {message.editedAt && <span className="italic opacity-60">edited</span>}
               <span>{message.timestamp}</span>
-              {isMe && !isSending && (
+              {isMe && !isSending && !isFailed && activeConversation?.kind !== "self" && activeConversation?.kind !== "channel" && (
                 <span>
-                  {message.status === "read" ? (
-                    <CheckCheck className="w-3.5 h-3.5 text-secondary" />
-                  ) : message.status === "delivered" ? (
-                    <CheckCheck className="w-3.5 h-3.5 text-white/60" />
+                  {status === "read" ? (
+                    <CheckCheck className={`w-3.5 h-3.5 ${bare ? "text-sky-500" : "text-[#8FE3FF]"}`} />
+                  ) : status === "delivered" ? (
+                    <CheckCheck className="w-3.5 h-3.5 opacity-70" />
                   ) : (
-                    <Check className="w-3.5 h-3.5 text-white/60" />
+                    <Check className="w-3.5 h-3.5 opacity-70" />
                   )}
                 </span>
               )}
@@ -880,6 +984,10 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
           </div>
 
         </div>
+
+        {isFailed && (
+          <button type="button" onClick={() => retryMessage(activeConversationId, message)} className="mt-1 flex items-center gap-1 text-xs font-semibold text-rose-500"><RotateCw className="w-3 h-3" /> Not sent. Tap to try again</button>
+        )}
 
         {/* Reaction bar */}
         {Object.keys(grouped).length > 0 && (
@@ -903,57 +1011,12 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
           </div>
         )}
 
-        {/* Delete sheet (portaled to body so composer never intercepts taps) */}
-        {showDeleteConfirm && createPortal(
-          <div
-            className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-            onClick={() => setShowDeleteConfirm(false)}
-          >
-            <div
-              className="w-full max-w-xs rounded-2xl bg-light-surface dark:bg-[#1e2535] shadow-2xl overflow-hidden animate-android-sheet"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {/* Message preview */}
-              <div className="px-5 pt-5 pb-4 border-b border-light-border/60 dark:border-dark-border/40">
-                <p className="text-sm font-bold text-light-main dark:text-dark-main">Delete message?</p>
-                <p className="text-xs text-light-muted dark:text-dark-muted mt-1 line-clamp-2">
-                  {message.text
-                    || (message.type === "image"  ? "📷 Photo"
-                       : message.type === "video"  ? "🎬 Video"
-                       : message.type === "voice"  ? "🎤 Voice message"
-                       : "📎 File")}
-                </p>
-              </div>
-
-              {/* Options */}
-              <div className="px-4 py-4 space-y-2.5">
-                {isMe && !isSending && (
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(true)}
-                    className="w-full py-3.5 px-4 rounded-xl bg-rose-500 hover:bg-rose-600 active:bg-rose-700 text-white text-sm font-semibold transition-colors"
-                  >
-                    Delete for everyone
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleDelete(false)}
-                  className="w-full py-3.5 px-4 rounded-xl bg-light-bg dark:bg-dark-bg hover:bg-light-border/60 dark:hover:bg-dark-border/60 text-light-main dark:text-dark-main text-sm font-semibold transition-colors"
-                >
-                  Delete for me
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(false)}
-                  className="w-full py-3 px-4 rounded-xl text-light-muted dark:text-dark-muted text-sm font-medium hover:bg-light-bg dark:hover:bg-dark-bg transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body
+        {showDeleteConfirm && <DeleteSheet messages={[message]} onClose={() => setShowDeleteConfirm(false)} />}
+        {showMenu && <MessageMenu message={message} isMe={isMe} onClose={() => setShowMenu(false)} onEdit={handleStartEdit} />}
+        {showEveryEmoji && (
+          <Sheet title="React" onClose={() => setShowEveryEmoji(false)}>
+            <EmojiPicker width="100%" height={380} theme={document.documentElement.classList.contains("dark") ? EmojiTheme.DARK : EmojiTheme.LIGHT} lazyLoadEmojis onEmojiClick={(e) => { handleReact(e.emoji); setShowEveryEmoji(false); }} />
+          </Sheet>
         )}
       </div>
 

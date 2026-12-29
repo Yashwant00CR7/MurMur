@@ -1,5 +1,6 @@
 // client/src/components/Avatar.jsx
 import React, { useState } from "react";
+import { auraVars } from "../utils/aura";
 
 const Avatar = ({
   src,
@@ -33,7 +34,10 @@ const Avatar = ({
           className="w-full h-full rounded-full object-cover shadow-soft-sm ring-1 ring-black/5 dark:ring-white/10"
         />
       ) : (
-        <div className="w-full h-full rounded-full bg-gradient-to-tr from-[#50638F] to-[#8A9BC7] text-white flex items-center justify-center font-medium shadow-soft-sm text-sm">
+        <div
+          className="aura-fill w-full h-full rounded-full flex items-center justify-center font-semibold shadow-soft-sm"
+          style={{ ...auraVars(alt), fontSize: Math.max(11, Math.round(size * 0.34)) }}
+        >
           {initials}
         </div>
       )}

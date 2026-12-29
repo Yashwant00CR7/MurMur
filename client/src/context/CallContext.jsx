@@ -1,14 +1,17 @@
 // client/src/context/CallContext.jsx
+import { native, takeAnswer } from "../utils/native";
+import { toast } from "../utils/toast";
 import React, {
   createContext, useContext, useEffect, useRef, useState, useCallback
 } from "react";
 import { useSocket } from "./SocketContext";
+import { isBlocked } from "../utils/chatStore";
 
 const CallContext = createContext();
 
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
-async function fetchIceConfig() {
+export async function fetchIceConfig() {
   const token = localStorage.getItem("murmur-token");
   const res = await fetch(`${API_BASE}/calls/ice-config`, {
     headers: { Authorization: `Bearer ${token}` }
@@ -32,6 +35,7 @@ export const CallProvider = ({ children }) => {
   const [isSpeakerOn,  setIsSpeakerOn]  = useState(true);
   const [duration,     setDuration]     = useState(0);
   const [facingMode,   setFacingMode]   = useState("user");
+  const [minimised,    setMinimised]    = useState(false); // small, so you can keep chatting
 
   // ── Refs ───────────────────────────────────────────────────────────────────
   const pcRef          = useRef(null);
@@ -66,6 +70,7 @@ export const CallProvider = ({ children }) => {
     setIsMuted(false);
     setIsCameraOff(false);
     setFacingMode("user");
+    setMinimised(false);
   }, []);
 
   // ── Create RTCPeerConnection ───────────────────────────────────────────────
@@ -134,7 +139,7 @@ export const CallProvider = ({ children }) => {
       remoteVideoRef.current.srcObject = remoteStream.current;
       remoteVideoRef.current.play().catch(() => {});
     }
-  }, [callStatus]);
+  }, [callStatus, minimised]);
 
   // ── Drain queued ICE candidates ────────────────────────────────────────────
   const drainPendingIce = useCallback(async () => {
@@ -263,6 +268,26 @@ export const CallProvider = ({ children }) => {
     setIsSpeakerOn((prev) => !prev);
   }, [isSpeakerOn]);
 
+  // The Android app: "Answer" pressed in its notification, its ringing, and calls in the background
+  const acceptRef = useRef(acceptCall);
+  acceptRef.current = acceptCall;
+  useEffect(() => {
+    if (!incomingCall) { if (native()?.isRinging() && !document.documentElement.hasAttribute("data-ringing")) native().stopRinging(); return; }
+    const check = () => { if (takeAnswer(incomingCall.callId)) acceptRef.current(); };
+    check();
+    window.addEventListener("murmur-answer", check);
+    return () => window.removeEventListener("murmur-answer", check);
+  }, [incomingCall]);
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-in-call", Boolean(activeCall));
+    if (!activeCall) return;
+    return () => native()?.inCall(false, "", false);
+  }, [activeCall?.callId]);
+  // Told again once connected: the first call only gets the microphone after Android asks
+  useEffect(() => {
+    if (activeCall && callStatus) native()?.inCall(true, activeCall.peerName || "MurMur", activeCall.type === "video");
+  }, [activeCall?.callId, callStatus]);
+
   // ── Socket event handlers ──────────────────────────────────────────────────
   useEffect(() => {
     if (!socket) return;
@@ -282,13 +307,15 @@ export const CallProvider = ({ children }) => {
     // The ack arg confirms the recipient's device received the notification
     const onIncoming = (data, ack) => {
       if (typeof ack === "function") ack(); // confirm delivery → server emits call_ringing to caller
-      if (activeCall) {
+      if (isBlocked(data.callerId?.toString())) return; // it simply isn't answered
+      if (activeCall || document.documentElement.hasAttribute("data-in-room")) {
         socket.emit("call_decline", { callId: data.callId });
         return;
       }
       setIncomingCall(data);
+      if (document.hidden) native()?.ring(JSON.stringify({ callId: data.callId, name: data.callerName || "Someone", title: `Incoming ${data.type === "video" ? "video" : "voice"} call`, icon: data.callerAvatar || "" }));
       // Show OS notification when app is backgrounded
-      if (document.hidden && "serviceWorker" in navigator && Notification.permission === "granted") {
+      if (document.hidden && "serviceWorker" in navigator && "Notification" in window && Notification.permission === "granted") {
         navigator.serviceWorker.ready.then((reg) => {
           reg.showNotification(`Incoming ${data.type === "video" ? "video" : "voice"} call`, {
             body:             data.callerName || "Someone is calling you",
@@ -400,7 +427,7 @@ export const CallProvider = ({ children }) => {
       setIncomingCall(null);
       setCallStatus("error");
       setTimeout(() => setCallStatus(null), 3000);
-      console.warn("[call] server error:", message);
+      if (message) toast(message);
     };
 
     socket.on("call_calling",      onCalling);
@@ -455,7 +482,9 @@ export const CallProvider = ({ children }) => {
       toggleMute,
       toggleCamera,
       switchCamera,
-      toggleSpeaker
+      toggleSpeaker,
+      minimised,
+      setMinimised
     }}>
       {/* Hidden audio element for remote audio stream */}
       <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: "none" }} />

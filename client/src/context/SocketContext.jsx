@@ -1,7 +1,8 @@
-﻿// client/src/context/SocketContext.jsx
+// client/src/context/SocketContext.jsx
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { useAuth } from "./AuthContext";
+import { native } from "../utils/native";
 
 const SocketContext = createContext();
 
@@ -38,7 +39,7 @@ export const SocketProvider = ({ children }) => {
 
     // Keep retrying forever (capped backoff): a phone can be offline for minutes
     const instance = io(SOCKET_URL, {
-      auth: { token },
+      auth: { token, v: 2 }, // v2: this app knows groups, status and the rest
       transports: ["websocket", "polling"],
       reconnectionDelay: 1500,
       reconnectionDelayMax: 10000
@@ -74,13 +75,27 @@ export const SocketProvider = ({ children }) => {
 
     // Don't wait for the backoff timer when the network or the app comes back
     const reconnectNow = () => {
-      if (!instance.connected && navigator.onLine) instance.connect();
+      if (!instance.connected && navigator.onLine && !(document.hidden && native()?.pushOn())) instance.connect();
     };
-    const onVisible = () => { if (document.visibilityState === "visible") reconnectNow(); };
+    // The Android app: once it's out of sight, hang up and let its notifications take over,
+    // so friends don't see you online all day. Not during a call or while sharing your place.
+    let leaving;
+    const leave = () => {
+      const root = document.documentElement;
+      if (!document.hidden || !native()?.pushOn()) return;
+      if (["data-in-call", "data-in-room", "data-live-place"].some((a) => root.hasAttribute(a)) || instance.sendBuffer.length) { leaving = setTimeout(leave, 20_000); return; }
+      instance.disconnect();
+    };
+    const onVisible = () => {
+      clearTimeout(leaving);
+      if (document.visibilityState === "visible") reconnectNow();
+      else leaving = setTimeout(leave, 20_000);
+    };
     window.addEventListener("online", reconnectNow);
     document.addEventListener("visibilitychange", onVisible);
 
     return () => {
+      clearTimeout(leaving);
       window.removeEventListener("online", reconnectNow);
       document.removeEventListener("visibilitychange", onVisible);
       instance.disconnect();

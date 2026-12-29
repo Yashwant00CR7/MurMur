@@ -1,0 +1,75 @@
+// MurMur with its screens packed inside the APK (../build-bundled-apk.sh).
+// Unlike :app, which opens the deployed site, this shows the web build in this repo
+// and talks to the existing server. Same package and key, so it installs over :app.
+plugins {
+    id "com.android.application"
+}
+
+// The packed pages are served under the real site's address, so the server treats
+// them like the site and Google sign-in can come back to the app.
+def siteOrigin = "https://murmur-app-1itv.onrender.com"
+def apiOrigin = "https://murmur-3umm.onrender.com"
+
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+    namespace = "com.murmur.app"
+    compileSdk = 36
+    buildFeatures.buildConfig = true
+
+    defaultConfig {
+        applicationId = "com.murmur.app"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 3
+        versionName = "1.2.0"
+        buildConfigField "String", "SITE_ORIGIN", "\"${siteOrigin}\""
+        buildConfigField "String", "API_ORIGIN", "\"${apiOrigin}\""
+        manifestPlaceholders = [siteHost: siteOrigin.replace("https://", ""), cleartext: "false"]
+    }
+
+    // Icons, splash and names are shared with :app.
+    sourceSets.main.res.srcDirs = ["src/main/res", "../app/src/main/res"]
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile = file(keystoreProps["storeFile"])
+                storePassword = keystoreProps["storePassword"]
+                keyAlias = keystoreProps["keyAlias"]
+                keyPassword = keystoreProps["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            if (keystorePropsFile.exists()) {
+                signingConfig = signingConfigs.release
+            }
+        }
+        // Emulator testing against a server on this computer (adb reverse).
+        localtest {
+            initWith debug
+            applicationIdSuffix ".localtest"
+            buildConfigField "String", "SITE_ORIGIN", "\"http://localhost:5200\""
+            buildConfigField "String", "API_ORIGIN", "\"http://localhost:5056\""
+            manifestPlaceholders = [siteHost: "localtest.invalid", cleartext: "true"]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "androidx.activity:activity:1.10.1"
+    implementation "androidx.browser:browser:1.8.0"
+}

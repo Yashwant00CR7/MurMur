@@ -106,7 +106,7 @@ const CallRow = ({ call, myId, onCallback, activeCall }) => {
         onClick={() => onCallback(call)}
         disabled={!!activeCall}
         title={`Call back (${isVideo ? "video" : "voice"})`}
-        className="p-2.5 rounded-xl opacity-0 group-hover:opacity-100 text-primary hover:bg-primary/10 transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
+        className="p-2.5 rounded-xl md:opacity-0 group-hover:opacity-100 text-primary hover:bg-primary/10 transition-all disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
       >
         {isVideo
           ? <Video className="w-4 h-4" />
@@ -194,7 +194,7 @@ const CallHistory = () => {
 
       {/* Header */}
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-bold text-light-main dark:text-dark-main">Call History</h2>
+        <h2 className="font-display text-[28px] leading-tight font-extrabold text-light-main dark:text-dark-main">Call History</h2>
         <span className="text-xs text-light-muted dark:text-dark-muted">
           {filtered.length} {filtered.length === 1 ? "call" : "calls"}
         </span>

@@ -64,3 +64,21 @@ build again with the same key.
 
 Set `siteHost` in `app/build.gradle`, rebuild, and deploy the new
 `assetlinks.json` to that site.
+
+## The other build: screens packed inside the APK
+
+```bash
+./android/build-bundled-apk.sh
+```
+
+Builds `:bundled`, a WebView app that carries this repo's web build instead of opening the
+deployed site, and talks to the existing server. Use it to try a design on a phone before
+it is deployed. It has the same package name and key, so it replaces the normal app.
+It needs a rebuild for every web change.
+
+Notifications: a WebView has no web push, so the app registers its own address at
+[ntfy.sh](https://ntfy.sh) with the server's normal `/api/push/subscribe`, and `PushService`
+keeps one quiet connection open to it (Android shows a small permanent notice for that).
+The server encrypts every notification for the phone's own key, so ntfy.sh can't read it.
+`Notes` shows messages and calls, and `Quick` sends a reply, "read" or "declined" without
+opening the app. The pages reach the phone through `window.MurMurNative` (`Bridge.java`).

@@ -17,7 +17,18 @@ const MIME_TO_TYPE = {
   "application/pdf": "file",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "file",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "file",
-  "text/plain":  "file"
+  "text/plain":  "file",
+  "application/msword": "file",
+  "application/vnd.ms-excel": "file",
+  "application/vnd.ms-powerpoint": "file",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "file",
+  "application/vnd.oasis.opendocument.text": "file",
+  "application/vnd.oasis.opendocument.spreadsheet": "file",
+  "application/rtf": "file",
+  "application/zip": "file",
+  "application/x-zip-compressed": "file",
+  "application/epub+zip": "file",
+  "text/csv": "file"
 };
 
 const SIZE_LIMITS = {
@@ -33,12 +44,14 @@ export const uploadMedia = async (req, res, next) => {
       return res.status(400).json({ success: false, message: "No file provided" });
     }
 
-    const { conversationId } = req.body;
-    if (!conversationId) {
+    // A status or a group's picture doesn't belong to a chat (yet)
+    const { conversationId, purpose } = req.body;
+    const loose = ["status", "group"].includes(purpose);
+    if (!conversationId && !loose) {
       return res.status(400).json({ success: false, message: "conversationId is required" });
     }
 
-    const conv = await Conversation.findOne({ _id: conversationId, participants: req.userId });
+    const conv = !conversationId || (await Conversation.findOne({ _id: conversationId, participants: req.userId }));
     if (!conv) {
       return res.status(403).json({ success: false, message: "Not a participant in this conversation" });
     }

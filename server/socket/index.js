@@ -3,12 +3,15 @@ import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import { randomUUID } from "crypto";
 import Message from "../models/Message.js";
-import Conversation from "../models/Conversation.js";
+import Conversation, { DIRECT } from "../models/Conversation.js";
 import User from "../models/User.js";
 import Notification from "../models/Notification.js";
 import FriendRequest from "../models/FriendRequest.js";
 import Call from "../models/Call.js";
 import { sendPushToUser } from "../utils/push.js";
+import { blocks, findChat, idOf, isAdmin, isDirect, memberOf, roomsOf } from "../services/chats.js";
+import { sendMessage } from "../services/messages.js";
+import { registerRooms, roomOf } from "./rooms.js";
 
 // callId → { callerId, recipientId, type, startedAt, timeout, answered, answeredAt,
 //            callerSocketId, recipientSocketId, graceTimer }
@@ -18,8 +21,6 @@ const RING_TIMEOUT_MS      = 30_000;
 const CALL_ACK_TIMEOUT_MS  = 2_000;
 // How long a dropped socket may take to come back before an active call is ended
 const CALL_GRACE_MS        = 10_000;
-// A connected device that hasn't acknowledged a message by then is treated as asleep → push
-const DELIVERY_ACK_WAIT_MS = 4_000;
 
 // userId → Set of socketIds (supports multiple tabs)
 const onlineUsers = new Map();
@@ -39,9 +40,10 @@ const getFriendIds = async (userId) => {
 
 const emitToFriends = async (io, userId, event) => {
   try {
-    const me = await User.findById(userId).select("privacy.onlineStatus").lean();
+    const me = await User.findById(userId).select("privacy.onlineStatus blockedUsers").lean();
     if (me?.privacy?.onlineStatus === "nobody") return;
-    const friendIds = await getFriendIds(userId);
+    const blocked = new Set((me?.blockedUsers || []).map(idOf));
+    const friendIds = (await getFriendIds(userId)).filter((id) => !blocked.has(id));
     if (friendIds.length) io.to(friendIds.map((id) => `user:${id}`)).emit(event, userId);
   } catch { /* non-fatal */ }
 };
@@ -84,7 +86,8 @@ const createCallMessage = async (io, callerId, recipientId, callData) => {
   try {
     // Find or create the 1-on-1 conversation
     let conv = await Conversation.findOne({
-      participants: { $all: [callerId, recipientId] }
+      kind: DIRECT,
+      participants: { $all: [callerId, recipientId], $size: 2 }
     });
     if (!conv) {
       conv = await Conversation.create({ participants: [callerId, recipientId] });
@@ -244,6 +247,9 @@ export const initSocket = (httpServer) => {
 
     // Personal notification room
     socket.join(`user:${userId}`);
+    // Apps that know groups, status and the rest say so; older ones never hear about them
+    if (Number(socket.handshake.auth?.v) >= 2) socket.join(`v2:${userId}`);
+    registerRooms(io, socket, { inCall: findActiveCallForUser });
     addOnlineUser(userId, socket.id);
 
     // Handlers are registered before any await below, so no early event or disconnect is lost
@@ -261,6 +267,7 @@ export const initSocket = (httpServer) => {
         const friendIds = await getFriendIds(userId);
         const visible = await User.find({
           _id: { $in: friendIds.filter(isUserOnline) },
+          blockedUsers: { $ne: userId },
           "privacy.onlineStatus": { $ne: "nobody" }
         }).select("_id").lean();
         socket.emit("online_users", visible.map((u) => u._id.toString()));
@@ -314,138 +321,17 @@ export const initSocket = (httpServer) => {
     });
 
     // ── send_message ─────────────────────────────────────────────────────────
-    socket.on("send_message", async ({
-      conversationId, content, tempId,
-      messageType: rawType, mediaUrl, originalFileName, fileSize, mimeType, voiceDuration,
-      locationData: rawLocation,
-      replyTo: rawReplyTo
-    }) => {
-      const isMedia    = rawType && rawType !== "text";
-      const isLocation = rawType === "location";
-
-      if (!isMedia) {
-        if (!content || !content.trim() || content.length > 2000) return;
-      } else if (isLocation) {
-        if (!rawLocation || typeof rawLocation.lat !== "number" || typeof rawLocation.lng !== "number") return;
-      } else {
-        if (!mediaUrl || !["image", "video", "file", "voice"].includes(rawType)) return;
-      }
-
+    // Newer apps pass a callback and learn why a message was refused; older ones get "error".
+    socket.on("send_message", async (raw, ack) => {
       try {
-        const conv = await Conversation.findOne({
-          _id: conversationId,
-          participants: userId
-        }).populate("participants", "_id");
-
-        if (!conv) return socket.emit("error", { message: "Conversation not found" });
-
-        const receiverId = conv.participants
-          .find((p) => p._id.toString() !== userId)?._id;
-        if (!receiverId) return;
-
-        // Validate & sanitise replyTo snapshot
-        let replyToPayload;
-        if (rawReplyTo?.messageId && /^[0-9a-f]{24}$/i.test(rawReplyTo.messageId)) {
-          const allowedTypes = ["text","image","video","file","voice"];
-          replyToPayload = {
-            messageId:   rawReplyTo.messageId,
-            senderId:    rawReplyTo.senderId,
-            senderName:  String(rawReplyTo.senderName  || "").slice(0, 100),
-            content:     String(rawReplyTo.content     || "").slice(0, 500),
-            messageType: allowedTypes.includes(rawReplyTo.messageType) ? rawReplyTo.messageType : "text",
-            mediaUrl:    typeof rawReplyTo.mediaUrl === "string" ? rawReplyTo.mediaUrl : undefined
-          };
-        }
-
-        // Always create as "sent" — deliver when recipient's socket confirms receipt
-        // Build locationData payload (sanitised)
-        let locationPayload;
-        if (isLocation && rawLocation) {
-          locationPayload = {
-            lat:      rawLocation.lat,
-            lng:      rawLocation.lng,
-            label:    String(rawLocation.label || "").slice(0, 300),
-            accuracy: typeof rawLocation.accuracy === "number" ? rawLocation.accuracy : undefined,
-            isLive:   Boolean(rawLocation.isLive),
-            duration: typeof rawLocation.duration === "number" ? rawLocation.duration : undefined,
-            expiresAt: rawLocation.expiresAt ? new Date(rawLocation.expiresAt) : undefined,
-            stopped:  false
-          };
-        }
-
-        const message = await Message.create({
-          sender:           userId,
-          receiver:         receiverId,
-          conversationId,
-          content:          isMedia ? (content?.trim() || "") : content.trim(),
-          messageType:      isMedia ? rawType : "text",
-          status:           "sent",
-          ...(isMedia && !isLocation && { mediaUrl, originalFileName, fileSize, mimeType }),
-          ...(rawType === "voice" && voiceDuration != null && { voiceDuration }),
-          ...(locationPayload && { locationData: locationPayload }),
-          ...(replyToPayload && { replyTo: replyToPayload })
-        });
-
-        await Conversation.findByIdAndUpdate(conversationId, {
-          lastMessage: message._id,
-          lastMessageAt: message.createdAt
-        });
-
-        await message.populate("sender", "displayName username profilePicture");
-
-        const payload = { ...message.toObject(), tempId: tempId ?? null };
-
-        // Every device of both users, once each. The status stays "sent" (one grey tick)
-        // until a recipient device acknowledges with message_delivery_ack.
-        io.to([`user:${receiverId}`, `user:${userId}`]).emit("new_message", payload);
-
-        // In-app + push notification
-        try {
-          const sender = await User.findById(userId).select("displayName username profilePicture").lean();
-          const preview = isMedia
-            ? (rawType === "voice" ? "🎤 Voice message" : rawType === "image" ? "📷 Image" : rawType === "video" ? "🎬 Video" : rawType === "location" ? "📍 Location" : "📎 File")
-            : (message.content.length > 60 ? message.content.slice(0, 60) + "…" : message.content);
-          const notif = await Notification.create({
-            recipient: receiverId,
-            sender:    userId,
-            type:      "new_message",
-            message:   `${sender?.displayName || "Someone"}: ${preview}`,
-            relatedId: conversationId
-          });
-          await notif.populate("sender", "displayName username profilePicture");
-          io.to(`user:${receiverId}`).emit("notification", {
-            ...notif.toObject(),
-            conversationId: conversationId.toString()
-          });
-
-          // Web Push when no device will show it: offline now, or connected but asleep (no ack)
-          const sendPush = async () => {
-            const recipientDoc = await User.findById(receiverId).select("pushSubscriptions");
-            if (!recipientDoc?.pushSubscriptions?.length) return;
-            await sendPushToUser(recipientDoc, {
-              type:           "new_message",
-              title:          sender?.displayName || "New message",
-              body:           preview,
-              icon:           sender?.profilePicture || "/icons/icon-192.png",
-              conversationId: conversationId.toString(),
-              url:            `/dashboard/chat?conv=${conversationId}`
-            });
-          };
-          if (!isUserOnline(receiverId.toString())) {
-            sendPush().catch(() => {});
-          } else {
-            setTimeout(async () => {
-              try {
-                const still = await Message.exists({ _id: message._id, status: "sent" });
-                if (still) await sendPush();
-              } catch { /* non-fatal */ }
-            }, DELIVERY_ACK_WAIT_MS);
-          }
-        } catch { /* non-fatal */ }
-
+        const conv = await findChat(raw?.conversationId, userId);
+        const message = await sendMessage(conv, userId, raw);
+        if (typeof ack === "function") ack({ ok: true, messageId: message._id.toString() });
       } catch (err) {
-        console.error("[socket] send_message error:", err.message);
-        socket.emit("error", { message: "Failed to send message" });
+        if (!err.expected) console.error("[socket] send_message error:", err.message);
+        const message = err.expected ? err.message : "Failed to send message";
+        if (typeof ack === "function") ack({ ok: false, message });
+        else socket.emit("error", { message });
       }
     });
 
@@ -459,7 +345,7 @@ export const initSocket = (httpServer) => {
           { status: "delivered" },
           { new: true }
         );
-        if (!msg) return;
+        if (!msg) return ackInGroup(messageId);
         // Several recipient devices may ack; only the first one changes the status
         io.to(`user:${msg.sender}`).emit("message_delivered", {
           messageId:      messageId.toString(),
@@ -467,6 +353,27 @@ export const initSocket = (httpServer) => {
         });
       } catch { /* ignore */ }
     });
+
+    // In a group each member has one "received up to here" and one "read up to here" mark
+    const moveMark = async (conv, at, fields) => {
+      const mine = memberOf(conv, userId);
+      const newer = fields.filter((f) => mine && mine[f] < at);
+      if (!newer.length) return;
+      await Conversation.updateOne({ _id: conv._id, "members.user": userId }, {
+        $max: Object.fromEntries(newer.map((f) => [`members.$.${f}`, at]))
+      });
+      if (conv.kind === "channel" || newer.every((f) => f === "readAt")) return;
+      const now = (f) => (newer.includes(f) ? at : mine[f]);
+      io.to(roomsOf(conv)).emit("group_progress", {
+        conversationId: conv._id.toString(), userId, deliveredAt: now("deliveredAt"), seenAt: now("seenAt")
+      });
+    };
+
+    const ackInGroup = async (messageId) => {
+      const msg = await Message.findOne({ _id: messageId, receiver: null }).select("conversationId createdAt").lean();
+      const conv = msg && (await findChat(msg.conversationId, userId));
+      if (conv?.members) await moveMark(conv, msg.createdAt, ["deliveredAt"]);
+    };
 
     // ── location_update (live location) ─────────────────────────────────────
     socket.on("location_update", async ({ messageId, conversationId, lat, lng }) => {
@@ -498,8 +405,10 @@ export const initSocket = (httpServer) => {
 
     // ── react_message ────────────────────────────────────────────────────────
     socket.on("react_message", async ({ messageId, emoji }) => {
-      const ALLOWED = ["❤️","😂","😍","😮","😢","👍","🙏","🔥","🎉","👎"];
-      if (!messageId || !ALLOWED.includes(emoji)) return;
+      // Any single emoji
+      const oneEmoji = typeof emoji === "string" && emoji.length <= 32 && /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(emoji) &&
+        [...new Intl.Segmenter().segment(emoji)].length === 1;
+      if (!messageId || !oneEmoji) return;
       try {
         const message = await Message.findById(messageId);
         if (!message) return;
@@ -523,14 +432,13 @@ export const initSocket = (httpServer) => {
         message.reactions = reactions;
         await message.save();
 
-        const receiverId = conv.participants.find(p => p.toString() !== userId);
         const payload = {
           messageId:      message._id.toString(),
           conversationId: message.conversationId.toString(),
           reactions:      reactions.map(r => ({ userId: r.userId.toString(), emoji: r.emoji }))
         };
 
-        io.to([`user:${userId}`, `user:${receiverId}`]).emit("message_reaction", payload);
+        io.to(roomsOf(conv)).emit("message_reaction", payload);
       } catch (err) {
         console.error("[socket] react_message error:", err.message);
       }
@@ -555,7 +463,6 @@ export const initSocket = (httpServer) => {
         message.editedAt = new Date();
         await message.save();
 
-        const receiverId = conv.participants.find(p => p.toString() !== userId);
         const payload = {
           messageId:      message._id.toString(),
           conversationId: message.conversationId.toString(),
@@ -563,7 +470,7 @@ export const initSocket = (httpServer) => {
           editedAt:       message.editedAt
         };
 
-        io.to([`user:${userId}`, `user:${receiverId}`]).emit("message_edited", payload);
+        io.to(roomsOf(conv)).emit("message_edited", payload);
       } catch (err) {
         console.error("[socket] edit_message error:", err.message);
       }
@@ -575,33 +482,45 @@ export const initSocket = (httpServer) => {
       try {
         const message = await Message.findById(messageId);
         if (!message) return;
-        if (message.sender.toString() !== userId) return;
 
         const conv = await Conversation.findOne({
           _id: message.conversationId,
           participants: userId
         });
         if (!conv) return;
+        // Your own message, or anybody's in a group you run
+        const own = message.sender.toString() === userId;
+        if (!own && (isDirect(conv) || !isAdmin(conv, userId))) return;
 
         const conversationId = message.conversationId.toString();
 
         message.deletedForEveryone = true;
         message.content  = "";
         message.mediaUrl = undefined;
+        message.viewOnceUrl = undefined;
         await message.save();
 
-        const receiverId = conv.participants.find(p => p.toString() !== userId);
-        const payload = { messageId, conversationId, deletedForEveryone: true };
+        const payload = { messageId, conversationId, deletedForEveryone: true, ...(!own && { byAdmin: true }) };
 
-        io.to([`user:${userId}`, `user:${receiverId}`]).emit("message_deleted", payload);
+        io.to(roomsOf(conv)).emit("message_deleted", payload);
       } catch (err) {
         console.error("[socket] delete_message error:", err.message);
       }
     });
 
     // ── mark_message_seen ────────────────────────────────────────────────────
-    socket.on("mark_message_seen", async ({ conversationId }) => {
+    // `quiet`: read receipts are off. The unread count goes down, but nobody is told.
+    socket.on("mark_message_seen", async ({ conversationId, quiet }) => {
       try {
+        const chat = await findChat(conversationId, userId);
+        if (!isDirect(chat)) {
+          if (chat.members) await moveMark(chat, new Date(), quiet ? ["readAt", "deliveredAt"] : ["readAt", "seenAt", "deliveredAt"]);
+          return;
+        }
+        if (quiet) {
+          await Message.updateMany({ conversationId, receiver: userId, status: { $ne: "seen" } }, { readPrivately: true });
+          return;
+        }
         const updated = await Message.find(
           { conversationId, receiver: userId, status: { $ne: "seen" } }
         ).lean();
@@ -649,10 +568,21 @@ export const initSocket = (httpServer) => {
           return socket.emit("call_error", { message: "You can only call friends." });
         }
 
-        if (findActiveCallForUser(userId)) {
+        if (await blocks(userId, recipientId)) {
+          return socket.emit("call_error", { message: "Unblock this person to call them." });
+        }
+        if (await blocks(recipientId, userId)) {
+          // Looks like nobody answers
+          const callId = randomUUID();
+          socket.emit("call_calling", { callId });
+          setTimeout(() => socket.emit("call_timeout", { callId }), RING_TIMEOUT_MS);
+          return;
+        }
+
+        if (findActiveCallForUser(userId) || roomOf(userId)) {
           return socket.emit("call_error", { message: "You are already in a call." });
         }
-        if (findActiveCallForUser(recipientId)) {
+        if (findActiveCallForUser(recipientId) || roomOf(recipientId)) {
           return socket.emit("call_busy", { recipientId });
         }
 

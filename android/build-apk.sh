@@ -50,7 +50,7 @@ fi
 
 # ── Build ────────────────────────────────────────────────────────────────────
 cd "$HERE"
-./gradlew --no-daemon clean assembleRelease
+./gradlew --no-daemon :app:clean :app:assembleRelease
 
 VERSION="$(sed -nE 's/.*versionName[ =]+"([^"]+)".*/\1/p' app/build.gradle)"
 mkdir -p release

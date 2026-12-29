@@ -30,11 +30,12 @@ const Friends = () => {
   };
 
   return (
-    <PullToRefresh onRefresh={loadFriends} className="p-4 md:p-8 max-w-5xl mx-auto space-y-6">
+    <PullToRefresh onRefresh={loadFriends} className="p-4 md:p-8 max-w-5xl mx-auto">
+      <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-light-main dark:text-dark-main">
+          <h1 className="font-display text-[28px] md:text-4xl leading-tight font-extrabold text-light-main dark:text-dark-main">
             Friends
           </h1>
           <p className="text-xs md:text-sm text-light-muted dark:text-dark-muted mt-1">
@@ -149,6 +150,7 @@ const Friends = () => {
           ))}
         </div>
       )}
+      </div>
     </PullToRefresh>
   );
 };

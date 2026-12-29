@@ -1,5 +1,6 @@
 // client/src/hooks/usePushNotifications.js
 import { useState, useCallback } from "react";
+import { native } from "../utils/native";
 
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
@@ -70,6 +71,11 @@ export const usePushNotifications = () => {
 
   // tag groups notifications (one per chat); url is opened when the notification is tapped
   const showLocalNotification = useCallback((title, body, { icon, tag = "murmur-msg", url = "/dashboard" } = {}) => {
+    if (native()) { // the Android app stacks them itself
+      const chat = tag.startsWith("murmur-msg-") ? tag.slice("murmur-msg-".length) : tag;
+      native().notify(JSON.stringify({ chat, title, body, icon: icon || "", url }));
+      return;
+    }
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     navigator.serviceWorker.ready.then(async (reg) => {
       // Chat notifications stack: keep earlier lines of the same chat (same format as sw.js)

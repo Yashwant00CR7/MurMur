@@ -2,7 +2,7 @@
 import React, { useRef, useState, useEffect } from "react";
 import {
   PhoneOff, Mic, MicOff, Volume2, VolumeX,
-  Video, VideoOff, RotateCcw, Phone
+  Video, VideoOff, RotateCcw, Phone, ChevronDown
 } from "lucide-react";
 import Avatar from "./Avatar";
 import { useCall } from "../context/CallContext";
@@ -23,7 +23,8 @@ const statusLabel = {
 };
 
 // ── Draggable PiP wrapper ─────────────────────────────────────────────────────
-const DraggablePip = ({ children }) => {
+const DraggablePip = ({ children, onTap, z = "z-20" }) => {
+  const moved = useRef(0);
   const [pos, setPos] = useState(null); // null = CSS default (top-right)
   const drag = useRef({ active: false, ox: 0, oy: 0 });
 
@@ -32,6 +33,7 @@ const DraggablePip = ({ children }) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const cx = e.touches ? e.touches[0].clientX : e.clientX;
     const cy = e.touches ? e.touches[0].clientY : e.clientY;
+    moved.current = 0;
     drag.current = { active: true, ox: cx - rect.left, oy: cy - rect.top };
   };
 
@@ -41,6 +43,7 @@ const DraggablePip = ({ children }) => {
       e.preventDefault();
       const cx = e.touches ? e.touches[0].clientX : e.clientX;
       const cy = e.touches ? e.touches[0].clientY : e.clientY;
+      moved.current += 1;
       setPos({ x: cx - drag.current.ox, y: cy - drag.current.oy });
     };
     const onUp = () => { drag.current.active = false; };
@@ -58,12 +61,14 @@ const DraggablePip = ({ children }) => {
 
   const style = pos
     ? { position: "fixed", left: pos.x, top: pos.y, touchAction: "none" }
-    : { position: "absolute", top: 80, right: 16, touchAction: "none" };
+    : { position: onTap ? "fixed" : "absolute", top: 80, right: 16, touchAction: "none" };
 
   return (
     <div
       style={style}
-      className="w-28 h-36 rounded-2xl overflow-hidden border-2 border-white/30 shadow-2xl bg-black cursor-grab active:cursor-grabbing z-20"
+      className={`w-28 h-36 rounded-2xl overflow-hidden border-2 border-white/30 shadow-2xl bg-black cursor-grab active:cursor-grabbing ${z}`}
+      onMouseUp={() => moved.current < 4 && onTap?.()}
+      onTouchEnd={() => moved.current < 4 && onTap?.()}
       onMouseDown={onDown}
       onTouchStart={onDown}
     >
@@ -90,7 +95,7 @@ const ActiveCallScreen = () => {
   const {
     activeCall, callStatus, isMuted, isCameraOff, isSpeakerOn, facingMode,
     duration, endCall, cancelCall, toggleMute, toggleCamera,
-    switchCamera, toggleSpeaker, localVideoRef, remoteVideoRef
+    switchCamera, toggleSpeaker, localVideoRef, remoteVideoRef, minimised, setMinimised
   } = useCall();
 
   const isTerminal   = ["declined", "ended", "timeout", "busy", "error"].includes(callStatus);
@@ -105,8 +110,25 @@ const ActiveCallScreen = () => {
   const canEnd      = !isTerminal;
   const showVideo   = isVideo && isConnected;
 
+  if (minimised && activeCall) {
+    return showVideo ? (
+      <DraggablePip z="z-[82]" onTap={() => setMinimised(false)}>
+        <video ref={remoteVideoRef} autoPlay playsInline muted className="w-full h-full object-cover pointer-events-none" />
+      </DraggablePip>
+    ) : (
+      <button type="button" onClick={() => setMinimised(false)} aria-label="Back to the call" className="fixed z-[82] left-1/2 -translate-x-1/2 flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-600 text-white text-[13px] font-semibold shadow-xl max-w-[90vw]" style={{ top: "calc(68px + env(safe-area-inset-top, 0px))" }}>
+        <Phone className="w-4 h-4" /><span className="truncate">{peer.peerName}</span><span className="tabular-nums">{label}</span>
+      </button>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-[90] overflow-hidden">
+      {canEnd && (
+        <button type="button" onClick={() => setMinimised(true)} aria-label="Keep chatting during the call" title="Keep chatting" className="absolute left-3 z-30 p-2.5 rounded-full bg-white/15 text-white" style={{ top: "max(12px, env(safe-area-inset-top))" }}>
+          <ChevronDown className="w-5 h-5" />
+        </button>
+      )}
 
       {/* ── Background: the other person's video (fullscreen) or gradient ──
            Muted: their audio plays through the hidden <audio> in CallContext, and

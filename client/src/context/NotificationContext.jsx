@@ -6,7 +6,12 @@ import { useAuth } from "./AuthContext";
 import api from "../api/client";
 import { usePushNotifications, syncPushSubscription } from "../hooks/usePushNotifications";
 import { getNotifSettings } from "../pages/Settings";
-import { getActiveConvId } from "../utils/activeConv";
+import { getActiveConvId, getChats } from "../utils/activeConv";
+import { isHoot } from "../utils/moments";
+import { playHoot } from "../utils/sounds";
+import { getStore, isBlocked, isMuted } from "../utils/chatStore";
+import { previewOf, richOf } from "../utils/rich";
+import { startNativePush, wantAnswer } from "../utils/native";
 
 const NotificationContext = createContext();
 export const useNotifications = () => useContext(NotificationContext);
@@ -57,6 +62,13 @@ export const NotificationProvider = ({ children }) => {
     fetchUnreadCount();
     // Re-bind this device's push subscription to whoever is logged in now
     syncPushSubscription().catch(() => {});
+    // The Android app: ask once, then keep listening while it is closed
+    const asked = localStorage.getItem("murmur-push-asked");
+    startNativePush(!asked).catch(() => {});
+    localStorage.setItem("murmur-push-asked", "1");
+    const again = () => startNativePush().catch(() => {});
+    window.addEventListener("murmur-push-allowed", again);
+    return () => window.removeEventListener("murmur-push-allowed", again);
   }, [isAuthenticated, fetchNotifications, fetchUnreadCount]);
 
   // ── Handle service worker notificationclick → navigate to conversation ───────
@@ -107,18 +119,28 @@ export const NotificationProvider = ({ children }) => {
 
       const ns = getNotifSettings();
       const convId = msg.conversationId?.toString();
+      const author = (msg.sender?._id || msg.sender)?.toString();
+      const tagged = msg.mentionsAll || msg.mentions?.map(String).includes(authUser?.id);
+      // Nothing to hear about: votes, pins, "Asha joined", blocked people, muted chats (unless you're mentioned)
+      if (msg.silent || msg.messageType === "system" || ["vote", "rsvp", "pin", "unpin"].includes(richOf(msg.content)?.kind)) return;
+      if (isBlocked(author) || (isMuted(convId) && !tagged) || (getStore().archived[convId] && getStore().keepArchived)) return;
       const isViewingConv = document.visibilityState === "visible" && convId && getActiveConvId() === convId;
 
       // Sound: play when visible and not in that exact conversation
-      if (ns.soundAlerts && document.visibilityState === "visible" && !isViewingConv) beep();
+      if (ns.soundAlerts && document.visibilityState === "visible" && !isViewingConv) {
+        if (isHoot(msg.content)) playHoot(); else beep();
+      }
 
       // OS notification: when hidden. Same tag as the server push, so one chat = one notification.
       if (ns.desktopNotifications && document.hidden && msg.messageType !== "call") {
         const senderName = msg.sender?.displayName || "Someone";
-        const text = ns.messagePreview && msg.content
-          ? (msg.content.length > 60 ? msg.content.slice(0, 60) + "…" : msg.content)
+        const words = previewOf(msg.messageType, msg.content, msg.originalFileName);
+        const secret = getStore().locked[convId];
+        const chat = getChats().find((c) => c.id === convId);
+        const text = secret ? "New message" : ns.messagePreview && words
+          ? (words.length > 60 ? words.slice(0, 60) + "…" : words)
           : "Sent you a message";
-        showLocalNotification(senderName, text, {
+        showLocalNotification(secret ? "MurMur" : chat?.isGroup ? `${senderName} · ${chat.participant?.displayName}` : senderName, text, {
           icon: msg.sender?.profilePicture,
           tag:  `murmur-msg-${convId}`,
           url:  `/dashboard/chat?conv=${convId}`
@@ -160,7 +182,15 @@ export const NotificationProvider = ({ children }) => {
   }, [notifications]);
 
   // NavigateRef accessor — wired from App.jsx
-  const setNavigate = useCallback((fn) => { navigateRef.current = fn; }, []);
+  const setNavigate = useCallback((fn) => { navigateRef.current = fn; 
+    window.__murmurOpen = (path) => { // a tapped notification in the Android app
+      if (!path) return;
+      const url = new URL(path, window.location.origin);
+      const call = url.searchParams.get("answer");
+      if (call) wantAnswer(call);
+      else fn(url.pathname + url.search);
+    };
+  }, []);
 
   return (
     <NotificationContext.Provider value={{

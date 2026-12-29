@@ -1,4 +1,5 @@
-﻿// client/src/context/AuthContext.jsx
+// client/src/context/AuthContext.jsx
+import { stopNativePush } from "../utils/native";
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import api from "../api/client";
 import { detachPushSubscription } from "../hooks/usePushNotifications";
@@ -298,6 +299,7 @@ export const AuthProvider = ({ children }) => {
   // ── logout ────────────────────────────────────────────────────────────────────
   const logout = () => {
     detachPushSubscription(localStorage.getItem("murmur-token"));
+    stopNativePush(localStorage.getItem("murmur-token"));
     clearAuth();
     setIsAuthenticated(false);
     setAuthUser(null);

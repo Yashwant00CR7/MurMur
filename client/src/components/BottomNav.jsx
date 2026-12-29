@@ -51,8 +51,8 @@ const BottomNav = () => {
   return (
     <nav
       aria-label="Primary navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-light-surface dark:bg-dark-sidebar border-t border-light-border dark:border-dark-border flex items-stretch shadow-[0_-4px_20px_rgba(0,0,0,0.08)]"
-      style={{ height: "calc(60px + env(safe-area-inset-bottom, 0px))", paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+      className="md:hidden fixed left-3 right-3 z-40 h-16 px-1.5 rounded-full bg-light-surface/90 dark:bg-dark-surface/90 backdrop-blur-xl border border-light-border/70 dark:border-dark-border flex items-center shadow-[0_10px_30px_rgba(10,9,19,0.28)]"
+      style={{ bottom: "calc(12px + env(safe-area-inset-bottom, 0px))" }}
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;
@@ -63,23 +63,22 @@ const BottomNav = () => {
             type="button"
             aria-label={tab.label}
             onClick={(e) => handleTabPress(e, tab.to, isActive)}
-            className={`ripple-surface flex-1 flex flex-col items-center justify-center gap-0.5 relative transition-all active:scale-90 ${
-              isActive
-                ? "text-primary dark:text-secondary"
-                : "text-light-muted dark:text-dark-muted"
+            aria-current={isActive ? "page" : undefined}
+            className={`ripple-surface h-[52px] rounded-full flex items-center justify-center ${tab.badge > 0 ? "gap-4" : "gap-2"} transition-[flex-grow] duration-300 ${
+              isActive ? "dusk-fill flex-[1.9]" : "flex-1 text-light-muted dark:text-dark-muted"
             }`}
           >
-            <span className={`relative p-1.5 rounded-xl transition-all ${isActive ? "bg-primary/12 dark:bg-secondary/12" : ""}`}>
-              <Icon className="w-5 h-5" strokeWidth={isActive ? 2.5 : 1.8} />
+            <span className="relative">
+              <Icon className="w-[22px] h-[22px]" strokeWidth={isActive ? 2.3 : 1.9} />
               {tab.badge > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-primary text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                <span className={`absolute -top-2 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center leading-none ${
+                  isActive ? "bg-white text-[#3B2A8C]" : "bg-[#FFB23E] text-[#2A1A00]"
+                }`}>
                   {tab.badge > 99 ? "99+" : tab.badge}
                 </span>
               )}
             </span>
-            <span className={`text-[9px] font-semibold tracking-wide ${isActive ? "text-primary dark:text-secondary" : ""}`}>
-              {tab.label}
-            </span>
+            {isActive && <span className="text-[13px] font-semibold">{tab.label}</span>}
           </button>
         );
       })}

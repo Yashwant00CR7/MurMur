@@ -1,4 +1,4 @@
-﻿// client/src/pages/Settings.jsx
+// client/src/pages/Settings.jsx
 import React, { useState, useEffect, useCallback } from "react";
 import {
   Palette, Moon, Sun, Bell, Lock, Shield,
@@ -10,6 +10,8 @@ import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { ChatCustomizerView } from "../components/ChatCustomizerModal";
+import { ChatPrefs, LockPrefs } from "../components/ChatPrefs";
+import { native, startNativePush, stopNativePush, syncNativePrefs } from "../utils/native";
 import { usePushNotifications } from "../hooks/usePushNotifications";
 import { haptic, isHapticsEnabled, setHapticsEnabled } from "../utils/haptics";
 import api from "../api/client";
@@ -160,6 +162,25 @@ const PrivacyTab = () => {
   );
 };
 
+// Outside the tab, so the field keeps the cursor while you type
+const PasswordInput = ({ label, value, onChange, show, toggleShow, placeholder }) => (
+  <div>
+    <label className="block text-xs font-bold uppercase text-light-muted dark:text-dark-muted mb-1.5">{label}</label>
+    <div className="relative">
+      <input
+        type={show ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full py-2.5 px-4 pr-10 rounded-xl bg-light-bg dark:bg-dark-bg border border-light-border dark:border-dark-border text-sm text-light-main dark:text-dark-main focus:ring-2 focus:ring-primary/40 focus:outline-none"
+      />
+      <button type="button" onClick={toggleShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-light-muted hover:text-light-main dark:hover:text-dark-main">
+        {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+      </button>
+    </div>
+  </div>
+);
+
 // ── Account Tab ─────────────────────────────────────────────────────────────
 const AccountTab = ({ logout, navigate, authUser }) => {
   const isGoogle = authUser?.authMethod === "google";
@@ -224,24 +245,6 @@ const AccountTab = ({ logout, navigate, authUser }) => {
       setDeleteLoading(false);
     }
   };
-
-  const PasswordInput = ({ label, value, onChange, show, toggleShow, placeholder }) => (
-    <div>
-      <label className="block text-xs font-bold uppercase text-light-muted dark:text-dark-muted mb-1.5">{label}</label>
-      <div className="relative">
-        <input
-          type={show ? "text" : "password"}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          className="w-full py-2.5 px-4 pr-10 rounded-xl bg-light-bg dark:bg-dark-bg border border-light-border dark:border-dark-border text-sm text-light-main dark:text-dark-main focus:ring-2 focus:ring-primary/40 focus:outline-none"
-        />
-        <button type="button" onClick={toggleShow} className="absolute right-3 top-1/2 -translate-y-1/2 text-light-muted hover:text-light-main dark:hover:text-dark-main">
-          {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-        </button>
-      </div>
-    </div>
-  );
 
   return (
     <div className="p-6 md:p-8 rounded-3xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border shadow-soft space-y-8">
@@ -414,9 +417,11 @@ const NotificationsTab = () => {
     if (key === "desktopNotifications") {
       if (!settings.desktopNotifications) {
         // Turning ON — request permission
-        const granted = await subscribe();
+        if (native()) saveNotifSettings({ ...settings, desktopNotifications: true });
+        const granted = native() ? await startNativePush(true) || native().pushAllowed() === false : await subscribe();
         if (!granted) return; // permission denied, don't flip the toggle
       }
+      if (settings.desktopNotifications && native()) stopNativePush(localStorage.getItem("murmur-token"));
       setSettings((prev) => {
         const next = { ...prev, desktopNotifications: !prev.desktopNotifications };
         saveNotifSettings(next);
@@ -438,6 +443,7 @@ const NotificationsTab = () => {
     setSettings((prev) => {
       const next = { ...prev, [key]: !prev[key] };
       saveNotifSettings(next);
+      syncNativePrefs();
       return next;
     });
   }, [settings, subscribe]);
@@ -457,10 +463,10 @@ const NotificationsTab = () => {
     },
     {
       id: "desktopNotifications",
-      title: "Desktop Push Alerts",
+      title: native() ? "Notifications" : "Desktop Push Alerts",
       desc: permission === "denied"
         ? "Blocked in browser — allow in site settings to enable"
-        : "Receive OS notifications when the app is in the background",
+        : native() ? "Messages and calls reach you while MurMur is closed. Android keeps a small MurMur notice in the bar for this." : "Receive OS notifications when the app is in the background",
       icon: <Bell className="w-4 h-4" />,
       disabled: permission === "denied",
     },
@@ -553,7 +559,7 @@ const Settings = () => {
   return (
     <div className="p-4 md:p-8 max-w-4xl mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-light-main dark:text-dark-main">Settings</h1>
+        <h1 className="font-display text-[28px] md:text-4xl leading-tight font-extrabold text-light-main dark:text-dark-main">Settings</h1>
         <p className="text-xs md:text-sm text-light-muted dark:text-dark-muted mt-1">
           Customize your MurMur messaging experience, themes and preferences
         </p>
@@ -580,6 +586,7 @@ const Settings = () => {
         })}
       </div>
 
+      {activeTab === "chat" && <ChatPrefs />}
       {activeTab === "chat" && (
         <div className="p-6 md:p-8 rounded-3xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border shadow-soft">
           <div className="mb-4">
@@ -634,14 +641,13 @@ const Settings = () => {
                 return (
                   <div key={preset.id} onClick={() => selectPresetTheme(preset.id)}
                     className={`p-3.5 rounded-2xl border-2 cursor-pointer transition-all flex items-center gap-3 relative ${isSelected ? "border-primary bg-primary/5 shadow-soft" : "border-light-border dark:border-dark-border hover:border-primary/50"}`}>
-                    <div className="w-8 h-8 rounded-full flex items-center justify-center text-white shadow-soft flex-shrink-0" style={{ backgroundColor: preset.primary }}>
+                    <div className="w-8 h-8 rounded-full flex items-center justify-center text-white shadow-soft flex-shrink-0" style={{ background: `linear-gradient(135deg, ${preset.from}, ${preset.to})` }}>
                       {isSelected && <Check className="w-4 h-4 stroke-[3]" />}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs font-bold text-light-main dark:text-dark-main truncate">{preset.name}</p>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <p className="text-[10px] text-light-muted dark:text-dark-muted font-mono truncate">{preset.primary}</p>
-                        {preset.badge && (
+                                                {preset.badge && (
                           <span className="shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold bg-primary/10 text-primary">{preset.badge}</span>
                         )}
                       </div>
@@ -655,7 +661,7 @@ const Settings = () => {
       )}
 
       {activeTab === "notifications" && <NotificationsTab />}
-      {activeTab === "privacy"       && <PrivacyTab />}
+      {activeTab === "privacy"       && <><LockPrefs /><PrivacyTab /></>}
       {activeTab === "account"       && <AccountTab logout={logout} navigate={navigate} authUser={authUser} />}
     </div>
   );

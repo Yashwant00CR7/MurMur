@@ -1,11 +1,31 @@
 // client/src/components/MediaLightbox.jsx
-import React, { useEffect } from "react";
+import React, { useEffect, useState, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { X, Download, ExternalLink } from "lucide-react";
 import { useSwipeDownDismiss } from "../hooks/useSwipeDownDismiss";
+import { haptic } from "../utils/haptics";
+import { saveUrl } from "../utils/save";
+
+const RESET = { scale: 1, x: 0, y: 0, live: false };
 
 const MediaLightbox = ({ src, type = "image", fileName, onClose }) => {
-  const swipeDown = useSwipeDownDismiss({ enabled: Boolean(src), onClose });
+  const [view, setView] = useState(RESET);
+  const grip = useRef(null);
+  const zoomed = view.scale > 1;
+  const lastTapRef = useRef(0);
+  const swipeDown = useSwipeDownDismiss({ enabled: Boolean(src) && !zoomed, onClose });
+
+  const handleImageTap = useCallback((e) => {
+    e.stopPropagation();
+    const now = Date.now();
+    if (now - lastTapRef.current < 280) {
+      lastTapRef.current = 0;
+      haptic.light();
+      setView((v) => (v.scale > 1 ? RESET : { scale: 2.5, x: 0, y: 0, live: false }));
+    } else {
+      lastTapRef.current = now;
+    }
+  }, []);
 
   // Close on Escape
   useEffect(() => {
@@ -16,18 +36,36 @@ const MediaLightbox = ({ src, type = "image", fileName, onClose }) => {
 
   if (!src) return null;
 
-  const handleDownload = () => {
-    const a = document.createElement("a");
-    a.href = src;
-    a.download = fileName || (type === "image" ? "image" : "video");
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
-    a.click();
+  const handleDownload = () => saveUrl(src, fileName || `murmur-${Date.now()}.${type === "image" ? "jpg" : "mp4"}`);
+
+  // Two fingers zoom, one finger moves a zoomed picture
+  const spread = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const onTouchStart = (e) => {
+    const t = e.touches;
+    if (t.length === 2) grip.current = { spread: spread(t), scale: view.scale, x: view.x, y: view.y, cx: (t[0].clientX + t[1].clientX) / 2, cy: (t[0].clientY + t[1].clientY) / 2 };
+    else if (t.length === 1 && view.scale > 1) grip.current = { x: view.x, y: view.y, cx: t[0].clientX, cy: t[0].clientY };
+    if (grip.current) e.stopPropagation();
+  };
+  const onTouchMove = (e) => {
+    const g = grip.current;
+    const t = e.touches;
+    if (!g) return;
+    e.stopPropagation();
+    if (g.spread && t.length === 2) {
+      const cx = (t[0].clientX + t[1].clientX) / 2, cy = (t[0].clientY + t[1].clientY) / 2;
+      setView({ scale: Math.min(6, Math.max(1, (g.scale * spread(t)) / g.spread)), x: g.x + cx - g.cx, y: g.y + cy - g.cy, live: true });
+    } else if (!g.spread && t.length === 1) setView((v) => ({ ...v, x: g.x + t[0].clientX - g.cx, y: g.y + t[0].clientY - g.cy, live: true }));
+  };
+  const onTouchEnd = (e) => {
+    if (!grip.current) return;
+    e.stopPropagation();
+    grip.current = null;
+    setView((v) => (v.scale < 1.05 ? RESET : { ...v, live: false }));
   };
 
   return createPortal(
     <div
-      className="fixed inset-0 bg-black/90 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 bg-black/90 z-[83] flex items-center justify-center p-4 animate-in fade-in duration-150"
       style={{ opacity: swipeDown.opacity }}
       onClick={onClose}
       {...swipeDown.handlers}
@@ -73,6 +111,16 @@ const MediaLightbox = ({ src, type = "image", fileName, onClose }) => {
           <img
             src={src}
             alt={fileName || "Shared image"}
+            onClick={handleImageTap}
+            onTouchStart={onTouchStart}
+            onTouchMove={onTouchMove}
+            onTouchEnd={onTouchEnd}
+            style={{
+              transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+              touchAction: "none",
+              transition: view.live ? "none" : "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)",
+              cursor: zoomed ? "zoom-out" : "zoom-in",
+            }}
             className="max-w-full max-h-[88vh] object-contain rounded-xl shadow-2xl select-none"
             draggable={false}
           />
