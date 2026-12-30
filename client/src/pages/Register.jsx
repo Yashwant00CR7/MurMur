@@ -333,7 +333,7 @@ const Register = () => {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full mt-2 py-3.5 px-4 rounded-2xl bg-primary hover:bg-primary-hover text-white text-sm font-bold shadow-soft transition-all transform active:scale-[0.98] flex items-center justify-center gap-2"
+            className="w-full mt-2 py-3.5 px-4 rounded-full dusk-fill text-sm font-bold shadow-soft transition-all transform active:scale-[0.98] flex items-center justify-center gap-2"
           >
             {isLoading ? (
               <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import Owl from "../components/Owl";
 import { warmUpBackend } from "../api/client";
 
 const Login = () => {
@@ -26,6 +27,7 @@ const Login = () => {
   const [identifier, setIdentifier]   = useState(remembered);
   const [password, setPassword]       = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
   const [rememberMe, setRememberMe]   = useState(true);
   const [isLoading, setIsLoading]     = useState(false);
 
@@ -59,6 +61,7 @@ const Login = () => {
 
   return (
     <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 bg-light-bg dark:bg-dark-bg transition-colors duration-300 relative overflow-y-auto overflow-x-hidden">
+      <div className="aura-backdrop fixed inset-0 pointer-events-none" />
       {/* Theme toggle */}
       <div className="absolute top-5 right-5 z-20">
         <button
@@ -75,14 +78,13 @@ const Login = () => {
 
         {/* Logo + heading */}
         <div className="flex flex-col items-center text-center mb-7">
-          <div className="w-20 h-20 rounded-full overflow-hidden mb-5 shadow-soft ring-4 ring-primary/10">
-            <img src="/favicon.png" alt="MurMur" className="w-full h-full object-cover" />
-          </div>
-          <h1 className="text-2xl font-extrabold text-light-main dark:text-dark-main leading-snug">
-            Hi! It's great to have<br />you here.
+          {/* The owl looks away while you type your password */}
+          <Owl size={104} closed={passwordFocused && !showPassword} />
+          <h1 className="font-display text-[30px] font-extrabold text-light-main dark:text-dark-main leading-tight mt-4">
+            Welcome to MurMur
           </h1>
-          <p className="text-sm text-light-muted dark:text-dark-muted mt-2">
-            Enter your details below to access the platform.
+          <p className="text-sm text-light-muted dark:text-dark-muted mt-1.5">
+            Your people are probably still up.
           </p>
         </div>
 
@@ -133,6 +135,8 @@ const Login = () => {
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); if (errorMessage) setErrorMessage(""); }}
+                onFocus={() => setPasswordFocused(true)}
+                onBlur={() => setPasswordFocused(false)}
                 placeholder="••••••••"
                 required
                 className="w-full pl-10 pr-10 py-3 rounded-xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted dark:placeholder:text-dark-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
@@ -156,7 +160,7 @@ const Login = () => {
                 />
                 <span className="text-xs text-light-muted dark:text-dark-muted">Remember me</span>
               </label>
-              <Link to="/forgot-password" className="text-xs font-semibold text-primary hover:underline">
+              <Link to="/forgot-password" className="text-xs font-semibold text-primary dark:text-secondary hover:underline">
                 Oops... I forgot my password
               </Link>
             </div>
@@ -166,7 +170,7 @@ const Login = () => {
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3.5 rounded-xl bg-primary hover:bg-primary-hover text-white text-sm font-bold shadow-soft transition-all active:scale-[0.98] flex items-center justify-center mt-2"
+            className="w-full py-3.5 rounded-full dusk-fill text-sm font-bold transition-all active:scale-[0.98] flex items-center justify-center mt-2"
           >
             {isLoading
               ? <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -176,7 +180,7 @@ const Login = () => {
         </form>
 
         {/* OR divider */}
-        <div className="flex items-center gap-3 mt-2">
+        <div className="flex items-center gap-3 my-4">
           <div className="flex-1 h-px bg-light-border dark:bg-dark-border" />
           <span className="text-xs text-light-muted dark:text-dark-muted font-medium">OR</span>
           <div className="flex-1 h-px bg-light-border dark:bg-dark-border" />
@@ -199,9 +203,9 @@ const Login = () => {
         </a>
 
         {/* Footer */}
-        <p className="text-center text-sm text-light-muted dark:text-dark-muted mt-2">
+        <p className="text-center text-sm text-light-muted dark:text-dark-muted mt-5">
           Don't have an account yet?{" "}
-          <Link to="/register" className="font-bold text-primary hover:underline">
+          <Link to="/register" className="font-bold text-primary dark:text-secondary hover:underline">
             Create one!
           </Link>
         </p>

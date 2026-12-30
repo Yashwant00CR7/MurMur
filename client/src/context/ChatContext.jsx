@@ -1,14 +1,27 @@
 // client/src/context/ChatContext.jsx
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useSocket } from "./SocketContext";
 import api from "../api/client";
 import { getNotifSettings } from "../pages/Settings";
-import { setActiveConvId } from "../utils/activeConv";
+import { setActiveConvId, setChats } from "../utils/activeConv";
+import { native, syncNativePrefs } from "../utils/native";
+import { hasFeature, loadFeatures, useFeature } from "../utils/features";
+import { getStore, updateStore, setStoreUser, useChatStore, toggleFlag, hideMessages, expiresAt, sentWhileBlocked, setBlocked, isBlocked } from "../utils/chatStore";
+import { startPrefsSync } from "../utils/prefsSync";
+import { toast } from "../utils/toast";
+import { isForwarded, markForwarded, pinText, previewOf, richOfMessage, stripForward, timerText, UNPIN_TEXT, voteText, RSVPS } from "../utils/rich";
 
 export const ChatContext = createContext();
 
+// Stored value that means "use the theme gradient" (kept from the first version)
+export const DEFAULT_BUBBLE = "#50638F";
+export const bubbleStyle = (color) =>
+  color && color.toUpperCase() !== DEFAULT_BUBBLE
+    ? { backgroundColor: color }
+    : { backgroundImage: "linear-gradient(135deg, var(--grad-from), var(--grad-to))" };
+
 export const PRESET_BUBBLE_COLORS = [
-  { id: "default",  name: "Classic Slate",    color: "#50638F" },
+  { id: "default",  name: "Match my theme",   color: DEFAULT_BUBBLE },
   { id: "indigo",   name: "Royal Indigo",     color: "#6366F1" },
   { id: "violet",   name: "Electric Violet",  color: "#7657F6" },
   { id: "rose",     name: "Soft Blush",       color: "#EC4899" },
@@ -18,9 +31,9 @@ export const PRESET_BUBBLE_COLORS = [
 ];
 
 export const PRESET_WALLPAPERS = [
-  { id: "none",           name: "Default Clean",   bgClass: "bg-light-bg dark:bg-dark-bg",                                                                                                                                                                                       preview: "#F1F0F6" },
-  { id: "mesh-soft",      name: "Soft Lavender",   bgClass: "bg-gradient-to-br from-[#EAE6F8] via-[#F4F3FB] to-[#E3E8F8] dark:from-[#1E2235] dark:via-[#191D2B] dark:to-[#22273D]",                                                                                             preview: "linear-gradient(135deg, #EAE6F8, #E3E8F8)" },
-  { id: "gradient-sunset", name: "Pastel Dusk",    bgClass: "bg-gradient-to-tr from-[#FBE8E8] via-[#F6EEFA] to-[#E5ECF9] dark:from-[#2B1F2D] dark:via-[#1C2030] dark:to-[#172535]",                                                                                             preview: "linear-gradient(135deg, #FBE8E8, #E5ECF9)" },
+  { id: "none",           name: "Their Colours",   bgClass: "bg-light-bg dark:bg-dark-bg",                                                                                                                                                                                       preview: "#F1F0F6" },
+  { id: "mesh-soft",      name: "Soft Lavender",   bgClass: "bg-gradient-to-br from-[#EAE6F8] via-[#F4F3FB] to-[#E3E8F8] dark:from-[#1C1636] dark:via-[#100D1E] dark:to-[#1A1B3A]",                                                                                             preview: "linear-gradient(135deg, #EAE6F8, #E3E8F8)" },
+  { id: "gradient-sunset", name: "Pastel Dusk",    bgClass: "bg-gradient-to-tr from-[#FBE8E8] via-[#F6EEFA] to-[#E5ECF9] dark:from-[#321A2C] dark:via-[#15101F] dark:to-[#12203A]",                                                                                             preview: "linear-gradient(135deg, #FBE8E8, #E5ECF9)" },
   { id: "dots-minimal",   name: "Subtle Grid",     bgClass: "bg-light-bg dark:bg-dark-bg bg-[radial-gradient(#CBD5E1_1px,transparent_1px)] dark:bg-[radial-gradient(#334155_1px,transparent_1px)] [background-size:16px_16px]",                                                   preview: "#F1F0F6 radial-gradient(#94a3b8 1px, transparent 1px) 0 0 / 12px 12px" },
   { id: "dark-mesh",      name: "Midnight Flow",   bgClass: "bg-gradient-to-br from-[#1C2237] via-[#161B29] to-[#252E4A]",                                                                                                                                                       preview: "linear-gradient(135deg, #1C2237, #252E4A)" }
 ];
@@ -34,16 +47,28 @@ const formatMessageDate = (dateStr) => {
   yesterday.setDate(yesterday.getDate() - 1);
   if (d.toDateString() === today.toDateString()) return "Today";
   if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", {
+    month: "short", day: "numeric", ...(d.getFullYear() !== today.getFullYear() && { year: "numeric" })
+  });
 };
 
-const mapMessage = (msg) => ({
+export const mapMessage = (msg) => ({
   id:               (msg._id || msg.id)?.toString(),
   senderId:         (msg.sender?._id || msg.sender)?.toString(),
+  senderName:       msg.sender?.displayName || "",
+  senderAvatar:     msg.sender?.profilePicture || "",
   type:             msg.messageType || "text",
-  text:             msg.content || "",
+  text:             stripForward(msg.content || ""),
+  forwarded:        Boolean(msg.forwarded) || isForwarded(msg.content),
+  silent:           Boolean(msg.silent),
+  mentions:         (msg.mentions || []).map(String),
+  mentionsAll:      Boolean(msg.mentionsAll),
+  viewOnce:         msg.viewOnce?.kind ? { kind: msg.viewOnce.kind, openedBy: (msg.viewOnce.openedBy || []).map(String) } : null,
+  statusReply:      msg.statusReply?.type ? msg.statusReply : null,
+  expiresAtMs:      msg.expiresAt ? new Date(msg.expiresAt).getTime() : 0,
   timestamp:        new Date(msg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
   date:             formatMessageDate(msg.createdAt),
+  createdAtMs:      new Date(msg.createdAt).getTime(),
   status:           msg.status === "seen" ? "read" : msg.status,
   // Media fields
   mediaUrl:         msg.mediaUrl         || null,
@@ -73,55 +98,106 @@ const mapMessage = (msg) => ({
 
 const DEFAULT_AVATAR = "";
 
-const mapConversation = (conv, currentUserId) => {
-  const otherParticipant = (conv.participants || []).find(
-    (p) => (p._id || p)?.toString() !== currentUserId?.toString()
-  );
-  if (!otherParticipant) return null;
+const mapPerson = (p) => ({
+  id:          (p._id || p.id || p)?.toString(),
+  displayName: p.displayName || "Someone",
+  username:    p.username || "",
+  avatar:      p.profilePicture || p.avatar || DEFAULT_AVATAR,
+  bio:         p.bio || "",
+  isOnline:    p.isOnline || false,
+  lastSeenAt:  p.lastSeenAt || null,
+  statusText:  p.isOnline ? "Active now" : "Offline"
+});
 
-  const participantId = (otherParticipant._id || otherParticipant)?.toString();
-  const isPopulated = typeof otherParticipant === "object" && otherParticipant.displayName;
-
-  const participant = isPopulated
+const lastMessageOf = (raw) =>
+  raw && typeof raw === "object" && raw.createdAt
     ? {
-        id:         participantId,
-        displayName: otherParticipant.displayName,
-        username:   otherParticipant.username,
-        avatar:     otherParticipant.profilePicture || DEFAULT_AVATAR,
-        bio:        otherParticipant.bio || "",
-        isOnline:   otherParticipant.isOnline || false,
-        statusText: otherParticipant.isOnline ? "Active now" : "Offline"
+        id:        raw._id?.toString(),
+        text:      raw.deletedForEveryone ? "🚫 Deleted message" : raw.content || "",
+        type:      raw.deletedForEveryone ? "text" : raw.messageType || "text",
+        timestamp: new Date(raw.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        atMs:      new Date(raw.createdAt).getTime(),
+        status:    raw.status || "sent",
+        originalFileName: raw.originalFileName || null,
+        senderId:  (raw.sender?._id || raw.sender)?.toString() || null
       }
     : null;
 
-  const rawLastMsg = conv.lastMessage;
-  const lastMessage =
-    rawLastMsg && typeof rawLastMsg === "object" && rawLastMsg.createdAt
-      ? {
-          text:      rawLastMsg.content || "",
-          type:      rawLastMsg.messageType || "text",
-          timestamp: new Date(rawLastMsg.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          status:    rawLastMsg.status || "sent",
-          senderId:  (rawLastMsg.sender?._id || rawLastMsg.sender)?.toString() || null
-        }
-      : null;
+const GROUP_KINDS = ["group", "community", "channel"];
 
+const describeGroup = (c) =>
+  c.kind === "channel" ? `${c.memberCount} ${c.memberCount === 1 ? "follower" : "followers"}`
+    : c.kind === "community" ? "Community"
+    : `${c.memberCount} ${c.memberCount === 1 ? "person" : "people"}`;
+
+const mapConversation = (conv, currentUserId) => {
+  const kind = conv.kind || "direct";
+  const me = currentUserId?.toString();
+  const id = (conv._id || conv.id)?.toString();
+  const people = (conv.participants || []).map((p) => (typeof p === "object" && p.displayName ? mapPerson(p) : { id: (p?._id || p)?.toString() }));
+  const isGroup = GROUP_KINDS.includes(kind);
   const lastAt = conv.lastMessageAt || conv.updatedAt || conv.createdAt;
 
+  let extra;
+  let participant;
+  let participantId = null;
+  if (isGroup) {
+    const byId = new Map(people.map((p) => [p.id, p]));
+    const members = (conv.members || []).map((m) => {
+      const uid = (m.user?._id || m.user)?.toString();
+      return { displayName: "Someone", avatar: "", username: "", ...byId.get(uid), id: uid, role: m.role,
+        joinedAtMs: +new Date(m.joinedAt), deliveredAtMs: +new Date(m.deliveredAt), seenAtMs: +new Date(m.seenAt) };
+    });
+    const memberCount = conv.memberCount || members.length;
+    const myRole = conv.myRole || members.find((m) => m.id === me)?.role;
+    extra = {
+      members, memberCount, myRole, isAdmin: ["owner", "admin"].includes(myRole),
+      name: conv.name, description: conv.description || "", settings: conv.settings || {}, inviteCode: conv.inviteCode || null,
+      community: conv.community?.toString() || null, joinRequests: (conv.joinRequests || []).map(mapPerson)
+    };
+    participant = { id, displayName: conv.name, username: "", avatar: conv.photo || "", bio: conv.description || "", isOnline: false, statusText: describeGroup({ kind, memberCount }) };
+  } else if (kind === "self") {
+    participant = { ...(people[0] || {}), id: me, displayName: "Notes to self", isOnline: false, statusText: "Only you can see this" };
+  } else {
+    const other = people.find((p) => p.id !== me);
+    if (!other) return null;
+    participantId = other.id;
+    participant = other.displayName ? other : null;
+  }
+
   return {
-    id:           (conv._id || conv.id)?.toString(),
-    participantId,
-    participant,
+    id, kind, isGroup, participantId, participant, ...extra,
+    disappearSecs: conv.disappearSecs || 0,
     pinned:       conv.pinned || false,
     unreadCount:  conv.unreadCount || 0,
-    updatedAt:    lastAt
-      ? new Date(lastAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-      : "Just now",
+    updatedAt:    lastAt ? new Date(lastAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Just now",
     updatedAtMs:  lastAt ? new Date(lastAt).getTime() : 0,
     messages:     [],   // populated on demand via messages state
-    lastMessage
+    lastMessage:  lastMessageOf(conv.lastMessage)
   };
 };
+
+/** What a reply carries about the message it answers. */
+export const quoteOf = (m, myName) => ({
+  messageId: m.id, senderId: m.senderId, senderName: m.senderName || myName || "Someone",
+  content: m.type && m.type !== "text" ? m.text || "" : previewOf("text", m.text), messageType: m.type || "text", mediaUrl: m.mediaUrl || null
+});
+
+/** Sent, delivered or read. In a group: only when everybody has it. */
+export const statusIn = (conversation, message, myId) => {
+  if (!conversation?.isGroup || !["sent", "delivered", "read", "seen"].includes(message?.status)) return message?.status;
+  const at = message.createdAtMs || message.atMs;
+  const others = conversation.members.filter((m) => m.id !== myId && m.joinedAtMs <= at);
+  if (conversation.kind === "channel" || !others.length) return "sent";
+  if (others.every((m) => m.seenAtMs >= at)) return "read";
+  return others.every((m) => m.deliveredAtMs >= at) ? "delivered" : "sent";
+};
+
+// Votes and answers are counted on their poll or event instead of shown
+const isTally = (m) => ["vote", "rsvp"].includes(richOfMessage(m)?.kind);
+
+let lastTempId = 0;
+const newTempId = () => { lastTempId = Math.max(lastTempId + 1, Date.now() * 100); return lastTempId; };
 
 // Is an ID a MongoDB ObjectId (24 hex chars)?
 const isObjectId = (id) => typeof id === "string" && /^[0-9a-f]{24}$/.test(id);
@@ -148,7 +224,19 @@ export const ChatProvider = ({ children, initialUser }) => {
     }
   }, [initialUser?.id]);
 
-  const defaultBubbleColor = PRESET_BUBBLE_COLORS[0].color;
+  setStoreUser(currentUser?.id);
+  const hidden = useChatStore((st) => st.hidden);
+  const timers = useChatStore((st) => st.timers);
+  const blockedPeople = useChatStore((st) => st.blocked);
+  const canSyncPrefs = useFeature("prefs");
+  const canBlock = useFeature("block");
+  useEffect(() => { loadFeatures(); }, []);
+
+  // Messages picked for forwarding, starring or deleting together
+  const [selectedIds, setSelectedIds] = useState([]);
+  const toggleSelected = useCallback((id) =>
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])), []);
+  const clearSelected = useCallback(() => setSelectedIds([]), []);
 
   // ── Real-API conversations + messages (seeded from localStorage cache for instant load) ──
   const [conversations, setConversations] = useState(() => {
@@ -166,6 +254,51 @@ export const ChatProvider = ({ children, initialUser }) => {
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [replyingTo, setReplyingTo] = useState(null);
   const clearReplyingTo = useCallback(() => setReplyingTo(null), []);
+
+  const socketRef = useRef(socket);
+  socketRef.current = socket;
+  const [openedUnread, setOpenedUnread] = useState(0); // how many were waiting when the chat was opened
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+  useEffect(() => { setChats(conversations); syncNativePrefs(); }, [conversations]);
+  const typingClearRef = useRef({});
+
+  // Read receipts off: older servers have no quiet way to say it, so nothing is sent
+  const markSeen = useCallback((conversationId) => {
+    const quiet = !getNotifSettings().readReceipts;
+    if (quiet && !hasFeature("prefs")) return;
+    socketRef.current?.emit("mark_message_seen", { conversationId, ...(quiet && { quiet: true }) });
+  }, []);
+
+  /** Mark a chat as read without opening it. */
+  const markChatRead = useCallback((conversationId) => {
+    if (getStore().unread[conversationId]) toggleFlag("unread", conversationId, false);
+    setConversations((prev) => prev.map((c) => (c.id === conversationId ? { ...c, unreadCount: 0 } : c)));
+    markSeen(conversationId);
+  }, [markSeen]);
+
+  // Pins and the disappearing timer are messages; remember what they say
+  const noteSpecials = useCallback((convId, list) => {
+    const pins = {};
+    const found = [];
+    for (const m of list) {
+      const rich = m.deletedForEveryone ? null : richOfMessage(m);
+      if (rich?.kind === "pin" || rich?.kind === "unpin") {
+        pins[m.id] = {
+          target: m.replyTo.messageId, at: m.createdAtMs, by: m.senderId, until: rich.kind === "pin" ? m.createdAtMs + rich.secs * 1000 : 0,
+          preview: previewOf(m.replyTo.messageType, m.replyTo.content), from: m.replyTo.senderName
+        };
+      } else if (rich?.kind === "timer") found.push({ id: m.id, at: m.createdAtMs, secs: rich.secs });
+    }
+    if (!found.length && !Object.keys(pins).length) return;
+    updateStore((st) => {
+      const known = (st.timers[convId] || []).filter((t) => !found.some((f) => f.id === t.id));
+      return {
+        pinEvents: { ...st.pinEvents, [convId]: { ...st.pinEvents[convId], ...pins } },
+        timers: { ...st.timers, [convId]: [...known, ...found].sort((a, b) => a.at - b.at).slice(-20) }
+      };
+    });
+  }, []);
 
   // Ref so async socket callbacks always read the latest active conv id
   const activeConversationIdRef = useRef(activeConversationId);
@@ -190,8 +323,8 @@ export const ChatProvider = ({ children, initialUser }) => {
   const [chatCustomization, setChatCustomization] = useState(() => {
     try {
       const saved = localStorage.getItem("murmur-chat-theme");
-      return saved ? JSON.parse(saved) : { bubbleColor: "#50638F", wallpaperId: "none", customWallpaperUrl: "" };
-    } catch { return { bubbleColor: "#50638F", wallpaperId: "none", customWallpaperUrl: "" }; }
+      return saved ? JSON.parse(saved) : { bubbleColor: DEFAULT_BUBBLE, wallpaperId: "none", customWallpaperUrl: "" };
+    } catch { return { bubbleColor: DEFAULT_BUBBLE, wallpaperId: "none", customWallpaperUrl: "" }; }
   });
 
   // ── Persist localStorage (friends/theme) ─────────────────────────────────────
@@ -205,6 +338,21 @@ export const ChatProvider = ({ children, initialUser }) => {
     catch (e) { console.warn("Failed saving user profile", e); }
   }, [currentUser]);
 
+  useEffect(() => (socket && canSyncPrefs ? startPrefsSync(socket) : undefined), [socket, canSyncPrefs, currentUser?.id]);
+
+  // The server's block list is the real one; the copy here is what the screens read
+  useEffect(() => {
+    if (!socket || !canBlock) return;
+    const sync = () => api.get("/extras/blocked").then(({ blocked }) => {
+      const ids = new Set(blocked.map((b) => b.id));
+      ids.forEach((id) => { if (!isBlocked(id)) setBlocked(id, true); });
+      Object.keys(getStore().blocked).forEach((id) => { if (isBlocked(id) && !ids.has(id)) setBlocked(id, false); });
+    }).catch(() => {});
+    sync();
+    socket.on("blocked_changed", sync);
+    return () => socket.off("blocked_changed", sync);
+  }, [socket, canBlock]);
+
   // Friends/requests are now backed by the API — no localStorage persistence needed
 
   // ── Load conversations from API ───────────────────────────────────────────────
@@ -213,11 +361,17 @@ export const ChatProvider = ({ children, initialUser }) => {
     // Only show spinner when we have nothing cached yet
     if (conversations.length === 0) setConversationsLoading(true);
     try {
-      const data = await api.get("/conversations");
+      const data = await api.get("/conversations?v=2");
       const mapped = (data.conversations || [])
         .map((c) => mapConversation(c, currentUser.id))
         .filter(Boolean);
       setConversations(mapped);
+      // Tell the groups we have received what was sent while we were away
+      mapped.forEach((c) => {
+        if (c.isGroup && c.unreadCount && c.lastMessage?.id) {
+          socketRef.current?.emit("message_delivery_ack", { messageId: c.lastMessage.id, conversationId: c.id });
+        }
+      });
       try {
         localStorage.setItem(`murmur-cache-convs-${currentUser.id}`, JSON.stringify(mapped));
       } catch {}
@@ -311,15 +465,24 @@ export const ChatProvider = ({ children, initialUser }) => {
       const isActiveConv = convId === activeConversationIdRef.current;
       const isMine = (rawMsg.sender?._id || rawMsg.sender)?.toString() === myId;
 
+      noteSpecials(convId, [mapped]);
+      const rich = richOfMessage(mapped);
+      const quietly = isMine || mapped.silent || isTally(mapped) || mapped.type === "system" || sentWhileBlocked(mapped.senderId, mapped.createdAtMs);
+      // A chat we don't have yet, or one that was cleared
+      if (!conversationsRef.current.some((c) => c.id === convId)) loadConversations();
+      if (!quietly && !getStore().keepArchived && getStore().archived[convId]) toggleFlag("archived", convId, false);
+
       setMessages((prev) => {
-        const existing = prev[convId] || [];
+        const existing = prev[convId];
+        // Not opened yet: the whole chat is fetched when it is
+        if (!existing) return prev;
         // Replace optimistic temp message if tempId matches
         if (rawMsg.tempId !== null && rawMsg.tempId !== undefined) {
           const tempId = `temp_${rawMsg.tempId}`;
           const idx = existing.findIndex((m) => m.id === tempId);
           if (idx >= 0) {
-            const updated = [...existing];
-            updated[idx] = mapped;
+            const updated = existing.filter((m) => m.id !== mapped.id);
+            updated[updated.findIndex((m) => m.id === tempId)] = mapped;
             return { ...prev, [convId]: updated };
           }
         }
@@ -332,16 +495,10 @@ export const ChatProvider = ({ children, initialUser }) => {
           if (c.id !== convId) return c;
           return {
             ...c,
-            unreadCount: isActiveConv ? 0 : c.unreadCount + 1,
-            lastMessage: {
-              text:      rawMsg.content || (rawMsg.messageType === "call" ? "📞 Call" : rawMsg.messageType === "location" ? "📍 Location" : ""),
-              type:      rawMsg.messageType || "text",
-              timestamp: mapped.timestamp,
-              status:    mapped.status || "sent",
-              senderId:  mapped.senderId
-            },
-            updatedAt:   mapped.timestamp,
-            updatedAtMs: Date.now()
+            ...(rich?.kind === "timer" && { disappearSecs: rich.secs }),
+            unreadCount: isActiveConv && document.visibilityState === "visible" ? 0 : quietly ? c.unreadCount : c.unreadCount + 1,
+            ...((mapped.silent && mapped.type !== "system") || isTally(mapped) ? {} : { lastMessage: lastMessageOf(rawMsg) }),
+            ...(!isTally(mapped) && { updatedAt: mapped.timestamp, updatedAtMs: Date.now() })
           };
         })
       );
@@ -361,9 +518,7 @@ export const ChatProvider = ({ children, initialUser }) => {
       }
 
       // Auto-mark as seen if this conversation is currently open and read receipts enabled
-      if (!isMine && isActiveConv && document.visibilityState === "visible" && getNotifSettings().readReceipts) {
-        socket?.emit("mark_message_seen", { conversationId: convId });
-      }
+      if (!isMine && isActiveConv && document.visibilityState === "visible") markSeen(convId);
     };
 
     // Single message marked delivered
@@ -435,8 +590,45 @@ export const ChatProvider = ({ children, initialUser }) => {
       );
     };
 
-    const handleUserTyping = ({ conversationId }) => {
-      setTypingIndicators((prev) => ({ ...prev, [conversationId]: true }));
+    // Holds who is typing; clears itself if their phone never says they stopped
+    const handleUserTyping = ({ conversationId, userId }) => {
+      if (isBlocked(userId)) return;
+      setTypingIndicators((prev) => ({ ...prev, [conversationId]: userId || true }));
+      clearTimeout(typingClearRef.current[conversationId]);
+      typingClearRef.current[conversationId] = setTimeout(() => setTypingIndicators((prev) => ({ ...prev, [conversationId]: false })), 8000);
+    };
+
+    // ── Groups ────────────────────────────────────────────────────────────────
+    const handleGroupUpdated = (raw) => {
+      const next = mapConversation(raw, currentUser?.id);
+      if (!next) return;
+      setConversations((prev) => {
+        const old = prev.find((c) => c.id === next.id);
+        if (!old) return [next, ...prev];
+        return prev.map((c) => (c.id === next.id ? { ...next, unreadCount: c.unreadCount, pinned: c.pinned, lastMessage: c.lastMessage, updatedAtMs: c.updatedAtMs, updatedAt: c.updatedAt } : c));
+      });
+      socket.emit("join_conversation", next.id);
+    };
+    const handleGroupRemoved = ({ conversationId }) => {
+      const gone = conversationsRef.current.find((c) => c.id === conversationId);
+      setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+      setMessages((prev) => { const next = { ...prev }; delete next[conversationId]; return next; });
+      if (gone && activeConversationIdRef.current === conversationId) {
+        toast(`You're no longer in ${gone.name}`);
+        window.dispatchEvent(new CustomEvent("murmur-chat-gone", { detail: conversationId }));
+      }
+    };
+    const handleGroupProgress = ({ conversationId, userId, deliveredAt, seenAt }) => {
+      setConversations((prev) => prev.map((c) => (c.id !== conversationId ? c : {
+        ...c, members: c.members?.map((m) => (m.id === userId ? { ...m, deliveredAtMs: +new Date(deliveredAt), seenAtMs: +new Date(seenAt) } : m))
+      })));
+    };
+    const handleViewOnceOpened = ({ messageId, conversationId, userId }) => {
+      setMessages((prev) => (!prev[conversationId] ? prev : {
+        ...prev,
+        [conversationId]: prev[conversationId].map((m) => (m.id === messageId && m.viewOnce && !m.viewOnce.openedBy.includes(userId)
+          ? { ...m, viewOnce: { ...m.viewOnce, openedBy: [...m.viewOnce.openedBy, userId] } } : m))
+      }));
     };
 
     const handleUserStoppedTyping = ({ conversationId }) => {
@@ -474,6 +666,8 @@ export const ChatProvider = ({ children, initialUser }) => {
 
     const handleMessageEdited = ({ messageId, conversationId, content, editedAt }) => {
       const convId = conversationId?.toString();
+      setConversations((prev) => prev.map((c) => (c.id === convId && c.lastMessage?.id === messageId
+        ? { ...c, lastMessage: { ...c.lastMessage, text: content } } : c)));
       setMessages((prev) => ({
         ...prev,
         [convId]: (prev[convId] || []).map((m) =>
@@ -482,14 +676,16 @@ export const ChatProvider = ({ children, initialUser }) => {
       }));
     };
 
-    const handleMessageDeleted = ({ messageId, conversationId, deletedForEveryone }) => {
+    const handleMessageDeleted = ({ messageId, conversationId, deletedForEveryone, byAdmin }) => {
       const convId = conversationId?.toString();
+      setConversations((prev) => prev.map((c) => (c.id === convId && c.lastMessage?.id === messageId
+        ? { ...c, lastMessage: { ...c.lastMessage, type: "text", text: "🚫 Deleted message" } } : c)));
       if (deletedForEveryone) {
         // Show "deleted" placeholder instead of removing
         setMessages((prev) => ({
           ...prev,
           [convId]: (prev[convId] || []).map((m) =>
-            m.id === messageId ? { ...m, deletedForEveryone: true, text: "", mediaUrl: null } : m
+            m.id === messageId ? { ...m, deletedForEveryone: true, byAdmin, text: "", mediaUrl: null } : m
           )
         }));
       } else {
@@ -542,6 +738,10 @@ export const ChatProvider = ({ children, initialUser }) => {
     socket.on("message_deleted",      handleMessageDeleted);
     socket.on("location_updated",     handleLocationUpdated);
     socket.on("location_stopped",     handleLocationStopped);
+    socket.on("group_updated", handleGroupUpdated);
+    socket.on("group_removed", handleGroupRemoved);
+    socket.on("group_progress", handleGroupProgress);
+    socket.on("view_once_opened", handleViewOnceOpened);
 
     return () => {
       socket.off("new_message",         handleNewMessage);
@@ -557,8 +757,12 @@ export const ChatProvider = ({ children, initialUser }) => {
       socket.off("message_deleted",     handleMessageDeleted);
       socket.off("location_updated",    handleLocationUpdated);
       socket.off("location_stopped",    handleLocationStopped);
+      socket.off("group_updated", handleGroupUpdated);
+      socket.off("group_removed", handleGroupRemoved);
+      socket.off("group_progress", handleGroupProgress);
+      socket.off("view_once_opened", handleViewOnceOpened);
     };
-  }, [socket, loadFriends, currentUser?.id]);
+  }, [socket, loadFriends, loadConversations, markSeen, noteSpecials, currentUser?.id]);
 
   // Re-join active conversation room when socket reconnects
   useEffect(() => {
@@ -566,17 +770,18 @@ export const ChatProvider = ({ children, initialUser }) => {
     socket.emit("join_conversation", activeConversationId);
   }, [socket, activeConversationId]);
 
-  // After a reconnect (or returning from background), fetch what arrived while offline; mark read only once the chat is visible
+  // After a reconnect, fetch what arrived while offline; mark read only once the chat is visible
   useEffect(() => {
     if (!socket) return;
-    let hasConnectedOnce = socket.connected;
     const markActiveSeen = () => {
       const id = activeConversationIdRef.current;
-      if (id && isObjectId(id) && document.visibilityState === "visible" && getNotifSettings().readReceipts) {
-        socket.emit("mark_message_seen", { conversationId: id });
+      if (id && isObjectId(id) && document.visibilityState === "visible") {
+        markSeen(id);
+        setConversations((prev) => prev.map((c) => (c.id === id && c.unreadCount ? { ...c, unreadCount: 0 } : c)));
       }
     };
     const onReconnect = () => {
+      loadFeatures();
       loadConversations();
       const id = activeConversationIdRef.current;
       if (id && isObjectId(id)) {
@@ -585,37 +790,63 @@ export const ChatProvider = ({ children, initialUser }) => {
       }
       markActiveSeen();
     };
-    const onConnect = () => {
-      if (hasConnectedOnce) {
-        onReconnect();
-      } else {
-        hasConnectedOnce = true;
-      }
-    };
-    socket.on("connect", onConnect);
     socket.io.on("reconnect", onReconnect);
     document.addEventListener("visibilitychange", markActiveSeen);
     return () => {
-      socket.off("connect", onConnect);
       socket.io.off("reconnect", onReconnect);
       document.removeEventListener("visibilitychange", markActiveSeen);
     };
   }, [socket, loadConversations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Load messages for a conversation ─────────────────────────────────────────
+  const [olderDone, setOlderDone] = useState({}); // convId -> true when the first message is loaded
+  const PAGE = 50;
+
   const loadMessages = useCallback(async (conversationId) => {
     if (!conversationId || !isObjectId(conversationId)) return;
     setMessagesLoading(true);
     try {
-      const data = await api.get(`/messages/${conversationId}`);
+      const data = await api.get(`/messages/${conversationId}?limit=${PAGE}`);
       const mapped = (data.messages || []).map(mapMessage);
-      setMessages((prev) => ({ ...prev, [conversationId]: mapped }));
+      noteSpecials(conversationId, mapped);
+      if (mapped.length < PAGE) setOlderDone((prev) => ({ ...prev, [conversationId]: true }));
+      setMessages((prev) => {
+        const have = prev[conversationId] || [];
+        // Keep pages loaded earlier, as long as nothing is missing in between, and what is still being sent
+        const joined = mapped.length && have.some((m) => m.id === mapped[0].id);
+        const older = joined ? have.slice(0, have.findIndex((m) => m.id === mapped[0].id)) : [];
+        if (!joined && have.length && mapped.length === PAGE) setOlderDone((p) => ({ ...p, [conversationId]: false }));
+        const waiting = have.filter((m) => m.status === "sending" || m.status === "failed");
+        return { ...prev, [conversationId]: [...older, ...mapped, ...waiting] };
+      });
     } catch (err) {
       console.error("[ChatContext] loadMessages:", err.message);
     } finally {
       setMessagesLoading(false);
     }
-  }, []);
+  }, [noteSpecials]);
+
+  /** Load the page before the oldest message we have. Answers whether there was anything. */
+  const olderBusyRef = useRef(false);
+  const loadOlder = useCallback(async (conversationId) => {
+    const have = messagesRef.current[conversationId];
+    const oldest = have?.find((m) => m.createdAtMs);
+    if (olderBusyRef.current || !oldest) return false;
+    olderBusyRef.current = true;
+    try {
+      const { messages: found = [] } = await api.get(`/messages/${conversationId}?limit=${PAGE}&before=${encodeURIComponent(new Date(oldest.createdAtMs).toISOString())}`);
+      const mapped = found.map(mapMessage);
+      noteSpecials(conversationId, mapped);
+      if (mapped.length < PAGE) setOlderDone((prev) => ({ ...prev, [conversationId]: true }));
+      setMessages((prev) => {
+        const now = prev[conversationId] || [];
+        const known = new Set(now.map((m) => m.id));
+        return { ...prev, [conversationId]: [...mapped.filter((m) => !known.has(m.id)), ...now] };
+      });
+      return mapped.length > 0;
+    } catch { return false; }
+    finally { olderBusyRef.current = false; }
+  }, [noteSpecials]);
 
   // ── selectConversation ────────────────────────────────────────────────────────
   const messagesRef = useRef(messages);
@@ -624,32 +855,33 @@ export const ChatProvider = ({ children, initialUser }) => {
   const selectConversation = useCallback(async (id) => {
     setActiveConversationId(id);
     setActiveConvId(id); // keep shared module in sync
+    setSelectedIds([]);
+    setReplyingTo(null);
     if (!id) return;
+    if (getStore().unread[id]) toggleFlag("unread", id, false);
 
+    setOpenedUnread(conversationsRef.current.find((c) => c.id === id)?.unreadCount || 0);
     setConversations((prev) =>
       prev.map((c) => (c.id === id ? { ...c, unreadCount: 0 } : c))
     );
 
     if (isObjectId(id)) {
       // Opening the chat clears its stacked notification
+      native()?.clear(id);
       navigator.serviceWorker?.ready
         .then((reg) => reg.getNotifications({ tag: `murmur-msg-${id}` }))
         .then((list) => list.forEach((n) => n.close()))
         .catch(() => {});
       socket?.emit("join_conversation", id);
-      if (getNotifSettings().readReceipts) {
-        socket?.emit("mark_message_seen", { conversationId: id });
-      }
-      if (!messagesRef.current[id]) {
-        await loadMessages(id);
-      }
+      markSeen(id);
+      await loadMessages(id);
     }
   }, [socket, loadMessages]);
 
   // ── sendMessage ───────────────────────────────────────────────────────────────
   const sendMessage = useCallback((conversationId, content) => {
     const timeNow = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const tempId  = Date.now();
+    const tempId  = newTempId();
 
     const isMedia = content.type && content.type !== "text";
 
@@ -667,33 +899,50 @@ export const ChatProvider = ({ children, initialUser }) => {
       voiceDuration:    content.voiceDuration    || null,
       locationData:     content.locationData     || null,
       replyTo:          content.replyTo          || null,
+      forwarded:        Boolean(content.forwarded),
+      silent:           Boolean(content.silent),
+      mentions:         content.mentions || [],
+      viewOnce:         content.viewOnce ? { kind: content.type, openedBy: [] } : null,
+      statusReply:      content.statusReply || null,
       reactions:        [],
+      content,
+      createdAtMs:      Date.now(),
       timestamp:        timeNow,
       date:             "Today",
       status:           "sending"
     };
 
-    setMessages((prev) => ({
+    // A chat that isn't loaded yet is fetched whole when it is opened
+    setMessages((prev) => (!prev[conversationId] && conversationId !== activeConversationIdRef.current ? prev : {
       ...prev,
       [conversationId]: [...(prev[conversationId] || []), optimistic]
     }));
     setConversations((prev) =>
       prev.map((c) =>
-        c.id !== conversationId ? c : {
+        c.id !== conversationId || content.silent ? c : {
           ...c,
           updatedAt:   timeNow,
           updatedAtMs: Date.now(),
-          lastMessage: { text: content.type === "location" ? "📍 Location" : content.text || (isMedia ? `📎 ${content.type}` : ""), type: content.type || "text", timestamp: timeNow }
+          lastMessage: { text: content.text || "", type: content.type || "text", timestamp: timeNow, atMs: Date.now(), status: "sending", senderId: currentUser?.id }
         }
       )
     );
 
     // Real messages: send via socket (text OR media OR voice)
     if (isObjectId(conversationId) && socket) {
+      const flags = hasFeature("groups");
+      const text = content.text?.trim() || "";
       socket.emit("send_message", {
         conversationId,
-        content:          content.text?.trim() || "",
+        content:          content.forwarded && !flags ? markForwarded(text) : text,
         tempId,
+        ...(content.forwarded && { forwarded: true }),
+        ...(content.silent && { silent: true }),
+        ...(content.mentions?.length && { mentions: content.mentions }),
+        ...(content.mentionsAll && { mentionsAll: true }),
+        ...(content.viewOnce && { viewOnce: true }),
+        ...(content.setTimer !== undefined && { setTimer: content.setTimer }),
+        ...(content.statusReply && { statusReply: { statusId: content.statusReply.statusId } }),
         ...(isMedia && {
           messageType:      content.type,
           mediaUrl:         content.mediaUrl,
@@ -704,6 +953,14 @@ export const ChatProvider = ({ children, initialUser }) => {
           locationData:     content.locationData  ?? undefined
         }),
         ...(content.replyTo && { replyTo: content.replyTo })
+      }, (answer) => {
+        // Only newer servers answer
+        if (answer?.ok !== false) return;
+        toast(answer.message || "Couldn't send that");
+        setMessages((prev) => ({
+          ...prev,
+          [conversationId]: (prev[conversationId] || []).map((m) => (m.id === optimistic.id ? { ...m, status: "failed", error: answer.message } : m))
+        }));
       });
       return;
     }
@@ -717,6 +974,58 @@ export const ChatProvider = ({ children, initialUser }) => {
       )
     }));
   }, [socket, currentUser?.id]);
+
+  const retryMessage = useCallback((conversationId, message) => {
+    setMessages((prev) => ({ ...prev, [conversationId]: (prev[conversationId] || []).filter((m) => m.id !== message.id) }));
+    sendMessage(conversationId, message.content);
+  }, [sendMessage]);
+
+  // ── Things that travel as replies to a message ────────────────────────────────
+  const reply = useCallback((conversationId, message, text, extra) =>
+    sendMessage(conversationId, { type: "text", text, replyTo: quoteOf(message, currentUser?.displayName), ...extra }), [sendMessage, currentUser?.displayName]);
+  const vote = useCallback((conversationId, message, numbers) => reply(conversationId, message, voteText(numbers), { silent: true }), [reply]);
+  const answerEvent = useCallback((conversationId, message, answer) => reply(conversationId, message, RSVPS[answer], { silent: true }), [reply]);
+  const pinMessage = useCallback((conversationId, message, secs) => reply(conversationId, message, secs ? pinText(secs) : UNPIN_TEXT, { silent: true }), [reply]);
+  const setTimer = useCallback((conversationId, secs) => sendMessage(conversationId, { type: "text", text: timerText(secs), setTimer: secs }), [sendMessage]);
+
+  /** The chat with a friend, made if there isn't one yet. */
+  const chatWith = useCallback(async (userId) => {
+    const have = conversationsRef.current.find((c) => c.participantId === userId);
+    if (have) return have.id;
+    const { conversation } = await api.post("/conversations", { participantId: userId });
+    const mapped = mapConversation(conversation, currentUser?.id);
+    setConversations((prev) => (prev.some((c) => c.id === mapped.id) ? prev : [mapped, ...prev]));
+    return mapped.id;
+  }, [currentUser?.id]);
+
+  const forwardMessages = useCallback((list, conversationIds) => {
+    for (const convId of conversationIds) {
+      for (const m of list) {
+        if (m.deletedForEveryone || m.viewOnce || ["call", "system"].includes(m.type)) continue;
+        sendMessage(convId, {
+          type: m.type === "document" ? "file" : m.type || "text", text: m.text, forwarded: m.senderId !== currentUser?.id || m.forwarded,
+          mediaUrl: m.mediaUrl, originalFileName: m.originalFileName, fileSize: m.fileSize, mimeType: m.mimeType, voiceDuration: m.voiceDuration,
+          ...(m.type === "location" && { locationData: { ...m.locationData, isLive: false, duration: undefined, expiresAt: undefined } })
+        });
+      }
+    }
+  }, [sendMessage, currentUser?.id]);
+
+  /** Put a chat the server just described in the list, and answer its id. */
+  const addConversation = useCallback((raw) => {
+    const mapped = mapConversation(raw, currentUser?.id);
+    if (!mapped) return null;
+    setConversations((prev) => {
+      const old = prev.find((c) => c.id === mapped.id);
+      return old ? prev.map((c) => (c.id === mapped.id ? { ...mapped, lastMessage: c.lastMessage || mapped.lastMessage, unreadCount: c.unreadCount, pinned: c.pinned } : c)) : [mapped, ...prev];
+    });
+    return mapped.id;
+  }, [currentUser?.id]);
+
+  const blockPerson = useCallback(async (userId, on) => {
+    if (hasFeature("block")) await api.put(`/extras/blocked/${userId}`, { on });
+    setBlocked(userId, on);
+  }, []);
 
   // ── reactToMessage ───────────────────────────────────────────────────────────
   const reactToMessage = useCallback((conversationId, messageId, emoji) => {
@@ -757,7 +1066,8 @@ export const ChatProvider = ({ children, initialUser }) => {
         socket.emit("delete_message", { messageId, conversationId });
       }
     } else {
-      // Delete for me: remove from local state only
+      // Delete for me: remembered on this device (and with your other settings, if the server keeps them)
+      hideMessages([messageId]);
       setMessages((prev) => ({
         ...prev,
         [conversationId]: (prev[conversationId] || []).filter((m) => m.id !== messageId)
@@ -795,8 +1105,10 @@ export const ChatProvider = ({ children, initialUser }) => {
       try { await api.post(`/conversations/${conversationId}/clear`); } catch { /* ignore */ }
     }
     // Remove from conversation list and clear messages
-    setMessages((prev) => { const next = { ...prev }; delete next[conversationId]; return next; });
-    setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+    const stays = conversationsRef.current.find((c) => c.id === conversationId && c.kind !== "direct");
+    setMessages((prev) => { const next = { ...prev }; if (stays) next[conversationId] = []; else delete next[conversationId]; return next; });
+    // A group is still there after clearing it; a chat with one person leaves the list
+    setConversations((prev) => (stays ? prev.map((c) => (c.id === conversationId ? { ...c, lastMessage: null, unreadCount: 0 } : c)) : prev.filter((c) => c.id !== conversationId)));
   }, []);
 
   // ── togglePin ─────────────────────────────────────────────────────────────────
@@ -908,11 +1220,22 @@ export const ChatProvider = ({ children, initialUser }) => {
   }, [conversations, currentUser?.id, selectConversation]);
 
   // ── Derived values ────────────────────────────────────────────────────────────
-  const activeConversation = (() => {
+  // Disappearing messages leave while you look
+  const [clock, setClock] = useState(0);
+  useEffect(() => { const t = setInterval(() => setClock((n) => n + 1), 20000); return () => clearInterval(t); }, []);
+
+  const activeConversation = useMemo(() => {
     const conv = conversations.find((c) => c.id === activeConversationId);
     if (!conv) return null;
-    return { ...conv, messages: messages[activeConversationId] || [] };
-  })();
+    const now = Date.now();
+    const all = (messages[activeConversationId] || []).filter((m) =>
+      !hidden[m.id] &&
+      !(m.expiresAtMs && m.expiresAtMs <= now) &&
+      !(!hasFeature("disappearing") && expiresAt(conv.id, m, timers) && expiresAt(conv.id, m, timers) <= now) &&
+      !(m.senderId !== currentUser?.id && sentWhileBlocked(m.senderId, m.createdAtMs, blockedPeople)));
+    // `allMessages` still has the votes and answers, for counting
+    return { ...conv, allMessages: all, messages: all.filter((m) => !isTally(m)), olderDone: Boolean(olderDone[conv.id]) };
+  }, [conversations, activeConversationId, messages, hidden, timers, blockedPeople, olderDone, clock, currentUser?.id]);
 
   const activeParticipant = activeConversation
     ? activeConversation.participant ||
@@ -982,7 +1305,7 @@ export const ChatProvider = ({ children, initialUser }) => {
   };
 
   const resetChatCustomization = () => {
-    setChatCustomization({ bubbleColor: "#50638F", wallpaperId: "none", customWallpaperUrl: "" });
+    setChatCustomization({ bubbleColor: DEFAULT_BUBBLE, wallpaperId: "none", customWallpaperUrl: "" });
   };
 
   // ── Live location ─────────────────────────────────────────────────────────────
@@ -997,6 +1320,7 @@ export const ChatProvider = ({ children, initialUser }) => {
     ref.messageId      = messageId;
     ref.conversationId = conversationId;
 
+    document.documentElement.setAttribute("data-live-place", "");
     ref.watchId = navigator.geolocation.watchPosition(
       (pos) => {
         const now = Date.now();
@@ -1027,6 +1351,7 @@ export const ChatProvider = ({ children, initialUser }) => {
       navigator.geolocation.clearWatch(ref.watchId);
       ref.watchId = null;
     }
+    document.documentElement.removeAttribute("data-live-place");
     if (ref.timer) { clearTimeout(ref.timer); ref.timer = null; }
     if (socket) {
       socket.emit("location_stop", { messageId, conversationId });
@@ -1055,6 +1380,21 @@ export const ChatProvider = ({ children, initialUser }) => {
         deleteMessage,
         editMessage,
         reactToMessage,
+        retryMessage,
+        loadOlder,
+        openedUnread,
+        vote,
+        answerEvent,
+        pinMessage,
+        setTimer,
+        forwardMessages,
+        chatWith,
+        markChatRead,
+        addConversation,
+        blockPerson,
+        selectedIds,
+        toggleSelected,
+        clearSelected,
         clearChat,
         togglePin,
         typingIndicators,

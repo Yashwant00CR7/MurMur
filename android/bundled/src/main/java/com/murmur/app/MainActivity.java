@@ -182,6 +182,7 @@ public class MainActivity extends ComponentActivity {
         visible = true;
         Notes.stopRinging(this, null); // the call screen in the app takes over
         Notes.clearMissed(this);
+        if (PushService.wanted(this)) PushService.start(this);
     }
 
     @Override

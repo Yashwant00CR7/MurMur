@@ -16,3 +16,8 @@ keystore.properties
 release/
 *.apk
 *.aab
+
+# Web build packed into :bundled by build-bundled-apk.sh
+bundled/build/
+bundled/src/main/assets/
+bundled/src/localtest/assets/

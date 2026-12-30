@@ -1,10 +1,11 @@
-﻿// client/src/pages/Discover.jsx
+// client/src/pages/Discover.jsx
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Search, X, Sparkles, Compass, ArrowRight, Clock, Trash2,
   UserPlus, UserCheck, Loader2, Users, Check, ScanLine
 } from "lucide-react";
 import Avatar from "../components/Avatar";
+import ChannelFinder from "../components/ChannelFinder";
 import UserProfileModal from "../components/UserProfileModal";
 import QRScannerModal from "../components/QRScannerModal";
 import { useChat } from "../context/ChatContext";
@@ -149,7 +150,7 @@ const Discover = () => {
             <div className="p-2 rounded-xl bg-primary/10 text-primary">
               <Compass className="w-5 h-5" />
             </div>
-            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-light-main dark:text-dark-main">
+            <h1 className="font-display text-[28px] md:text-4xl leading-tight font-extrabold text-light-main dark:text-dark-main">
               Discover People
             </h1>
           </div>
@@ -172,7 +173,7 @@ const Discover = () => {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search people by name or @username…"
+          placeholder="Search people and channels…"
           className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-soft transition-all"
         />
         {searchQuery && (
@@ -212,6 +213,8 @@ const Discover = () => {
           </div>
         </div>
       )}
+
+      <ChannelFinder query={searchQuery} />
 
       {/* Users Grid */}
       <div className="space-y-4">

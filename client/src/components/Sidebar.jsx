@@ -41,8 +41,8 @@ const Sidebar = () => {
           <img src="/favicon.png" alt="MurMur" className="w-full h-full object-cover" />
         </div>
         <div className="hidden xl:block">
-          <span className="text-lg font-bold tracking-tight text-light-main dark:text-dark-main">
-            Mur<span className="text-primary">Mur</span>
+          <span className="font-display text-[22px] font-extrabold text-light-main dark:text-dark-main">
+            Mur<span className="text-primary dark:text-secondary">Mur</span>
           </span>
         </div>
       </div>
@@ -74,7 +74,7 @@ const Sidebar = () => {
               className={({ isActive }) =>
                 `flex items-center justify-center xl:justify-start gap-3 px-2 xl:px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 relative group ${
                   isActive
-                    ? "bg-primary text-white shadow-soft"
+                    ? "dusk-fill"
                     : "text-light-muted dark:text-dark-muted hover:text-light-main dark:hover:text-dark-main hover:bg-light-bg dark:hover:bg-dark-bg"
                 }`
               }

@@ -13,6 +13,7 @@ import {
   Settings as SettingsIcon,
   PhoneCall
 } from "lucide-react";
+import { auraVars } from "../utils/aura";
 import Avatar from "../components/Avatar";
 import EditProfileModal from "../components/EditProfileModal";
 import DeleteAccountModal from "../components/DeleteAccountModal";
@@ -104,9 +105,9 @@ const Profile = () => {
       )}
 
       {/* Profile Header Banner & Avatar Card */}
-      <div className="rounded-3xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border shadow-soft overflow-hidden">
+      <div style={auraVars(currentUser.displayName)} className="rounded-3xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border shadow-soft overflow-hidden">
         {/* Decorative Cover */}
-        <div className="h-40 md:h-52 bg-gradient-to-r from-primary via-primary-hover to-secondary relative p-3.5 sm:p-4 flex justify-between items-start gap-2">
+        <div className="h-40 md:h-52 aura-fill relative p-3.5 sm:p-4 flex justify-between items-start gap-2">
           <div className="px-2.5 sm:px-3 py-1.5 rounded-full bg-black/20 backdrop-blur-sm text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap flex-shrink-0">
             <Sparkles className="w-3.5 h-3.5 text-secondary flex-shrink-0" />
             <span><span className="hidden sm:inline">MurMur </span>Profile</span>
@@ -149,7 +150,7 @@ const Profile = () => {
         <div className="px-6 pb-6 pt-0 relative">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between -mt-16 sm:-mt-20 gap-4 mb-4">
             {/* Avatar with Camera Trigger */}
-            <div className="relative inline-block group">
+            <div className="relative inline-block self-start group">
               <Avatar
                 src={currentUser.avatar}
                 alt={currentUser.displayName}

@@ -56,7 +56,7 @@ const FriendRequests = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-light-main dark:text-dark-main">
+          <h1 className="font-display text-[28px] md:text-4xl leading-tight font-extrabold text-light-main dark:text-dark-main">
             Friend Requests
           </h1>
           <p className="text-xs md:text-sm text-light-muted dark:text-dark-muted mt-1">

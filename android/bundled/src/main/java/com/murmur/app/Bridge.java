@@ -66,15 +66,17 @@ final class Bridge {
     @JavascriptInterface
     public void pushStart(String token) {
         WebPush.store(app).edit().putBoolean("on", true).putString("token", token).commit();
+        PushService.start(app);
     }
 
     @JavascriptInterface
     public boolean pushOn() {
-        return WebPush.store(app).getBoolean("on", false) && pushAllowed();
+        return PushService.wanted(app) && pushAllowed();
     }
 
     @JavascriptInterface
     public void pushStop() {
+        PushService.stop(app);
         WebPush.forget(app);
         NotificationManagerCompat.from(app).cancelAll();
     }

@@ -5,7 +5,8 @@ import { v2 as cloudinary } from "cloudinary";
 import User              from "../models/User.js";
 import DeletionOTP       from "../models/DeletionOTP.js";
 import Message           from "../models/Message.js";
-import Conversation      from "../models/Conversation.js";
+import Conversation, { DIRECT } from "../models/Conversation.js";
+import { leaveAll }      from "../services/leaveAll.js";
 import FriendRequest     from "../models/FriendRequest.js";
 import Notification      from "../models/Notification.js";
 import Call              from "../models/Call.js";
@@ -224,7 +225,8 @@ export const confirmDeletion = async (req, res, next) => {
     ]);
 
     // Remove user from conversation participant lists; drop empty conversations
-    const userConvs = await Conversation.find({ participants: userId }).select("_id participants").lean();
+    await leaveAll(userId);
+    const userConvs = await Conversation.find({ participants: userId, kind: DIRECT }).select("_id participants").lean();
     for (const conv of userConvs) {
       const remaining = conv.participants.filter((p) => p.toString() !== userId.toString());
       if (remaining.length === 0) {

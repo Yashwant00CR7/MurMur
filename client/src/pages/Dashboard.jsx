@@ -1,5 +1,9 @@
 // client/src/pages/Dashboard.jsx
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import JoinSheet from "../components/groups/JoinSheet";
+import { JoinCallSheet } from "../components/CallLinkSheet";
+import ShareTarget from "../components/ShareTarget";
+import { StatusProvider } from "../context/StatusContext";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import BottomNav from "../components/BottomNav";
@@ -9,6 +13,7 @@ import { ChatProvider, useChat } from "../context/ChatContext";
 import { useAuth } from "../context/AuthContext";
 import { useSwipeBack } from "../hooks/useSwipeBack";
 import { useTabSwipe } from "../hooks/useTabSwipe";
+import { consumeOverlayForNavigate } from "../hooks/useBackClose";
 
 const DashboardContent = () => {
   const location = useLocation();
@@ -59,6 +64,36 @@ const DashboardContent = () => {
       navigate("/dashboard", { replace: true });
     }
   };
+
+  // Any part of the app can open a chat; a chat can also end (left or removed from a group)
+  useEffect(() => {
+    const open = (e) => {
+      const replace = consumeOverlayForNavigate();
+      navigate(`/dashboard/chat/${e.detail}`, { replace, state: { hasInboxBelow: true } });
+    };
+    const gone = (e) => {
+      if (e.detail !== routeConvId) return;
+      consumeOverlayForNavigate();
+      navigate("/dashboard", { replace: true });
+    };
+    window.addEventListener("murmur-open-chat", open);
+    window.addEventListener("murmur-chat-gone", gone);
+    return () => { window.removeEventListener("murmur-open-chat", open); window.removeEventListener("murmur-chat-gone", gone); };
+  }, [navigate, routeConvId]);
+
+  // An invite or call link that was opened, maybe before signing in
+  const [link, setLink] = useState(null);
+  useEffect(() => {
+    const take = () => {
+      const saved = sessionStorage.getItem("murmur-link");
+      if (!saved) return;
+      sessionStorage.removeItem("murmur-link");
+      setLink(JSON.parse(saved));
+    };
+    take();
+    window.addEventListener("murmur-link", take);
+    return () => window.removeEventListener("murmur-link", take);
+  }, [location.key]);
 
   const swipeBack = useSwipeBack({
     enabled: mobileShowChat,
@@ -113,7 +148,7 @@ const DashboardContent = () => {
         /* Sub-pages: Friends, Discover, Requests, Profile, Settings */
         <main
           className="flex-1 h-full overflow-y-auto md:pb-0"
-          style={{ paddingBottom: "calc(60px + env(safe-area-inset-bottom, 0px))" }}
+          style={{ paddingBottom: "calc(92px + env(safe-area-inset-bottom, 0px))" }}
         >
           <div key={location.pathname} className="animate-android-page min-h-full">
             <Outlet />
@@ -123,6 +158,10 @@ const DashboardContent = () => {
 
       {/* Mobile bottom tab bar */}
       {!mobileShowChat && <BottomNav />}
+
+      {link?.kind === "join" && <JoinSheet key={link.code} code={link.code} onClose={() => setLink(null)} />}
+      {link?.kind === "call" && <JoinCallSheet key={link.code} code={link.code} onClose={() => setLink(null)} />}
+      <ShareTarget />
     </div>
   );
 };
@@ -131,7 +170,9 @@ const Dashboard = () => {
   const { authUser } = useAuth();
   return (
     <ChatProvider initialUser={authUser}>
-      <DashboardContent />
+      <StatusProvider>
+        <DashboardContent />
+      </StatusProvider>
     </ChatProvider>
   );
 };

@@ -1,9 +1,11 @@
 // server/controllers/conversationController.js
-import Conversation from "../models/Conversation.js";
+import Conversation, { DIRECT } from "../models/Conversation.js";
 import Message from "../models/Message.js";
 import User from "../models/User.js";
 import FriendRequest from "../models/FriendRequest.js";
 import mongoose from "mongoose";
+import { isDirect, memberOf, visibleIn } from "../services/chats.js";
+import { groupView } from "./groupController.js";
 
 const PARTICIPANT_FIELDS = "displayName username profilePicture bio isOnline lastSeenAt privacy";
 
@@ -17,9 +19,12 @@ export const getConversations = async (req, res, next) => {
     const pinnedSet  = new Set((me?.pinnedConversations || []).map(id => id.toString()));
     const clearedAt  = new Map((me?.clearedChats || []).map(e => [e.conversationId.toString(), e.clearedAt]));
 
-    const allConversations = await Conversation.find({ participants: userId })
+    // Apps that know groups ask with ?v=2; older ones would show a group as a chat with one person
+    const everyKind = Number(req.query.v) >= 2;
+    const allConversations = await Conversation.find({ participants: userId, ...(!everyKind && { kind: DIRECT }) })
       .populate("participants", PARTICIPANT_FIELDS)
-      .populate({ path: "lastMessage", select: "content messageType status createdAt sender" })
+      .populate("joinRequests", "displayName username profilePicture")
+      .populate({ path: "lastMessage", select: "content messageType status createdAt sender deletedForEveryone expiresAt hiddenFor" })
       .sort({ lastMessageAt: -1 })
       .lean();
 
@@ -33,23 +38,30 @@ export const getConversations = async (req, res, next) => {
     const withMeta = await Promise.all(
       conversations.map(async (conv) => {
         const cleared = clearedAt.get(conv._id.toString());
+        const visible = visibleIn(conv, userId, cleared);
+        const last = conv.lastMessage;
+        if (last && ((last.expiresAt && last.expiresAt <= new Date()) || last.hiddenFor?.some((id) => id.toString() === userId))) {
+          conv.lastMessage = null;
+        }
+        if (conv.lastMessage) { delete conv.lastMessage.hiddenFor; delete conv.lastMessage.expiresAt; }
+        const readAt = memberOf(conv, userId)?.readAt;
         const [unreadCount, fallbackMsg] = await Promise.all([
-          Message.countDocuments({
-            conversationId: conv._id,
-            receiver: userId,
-            status: { $ne: "seen" },
-            ...(cleared && { createdAt: { $gt: cleared } })
-          }),
+          isDirect(conv)
+            ? Message.countDocuments({ ...visible, receiver: userId, status: { $ne: "seen" }, readPrivately: { $ne: true }, silent: { $ne: true } })
+            : conv.kind === "self" ? 0
+            : Message.countDocuments({
+                $and: [visible, { createdAt: { $gt: readAt } }], sender: { $ne: userId }, silent: { $ne: true }, deletedForEveryone: { $ne: true }
+              }),
           // If lastMessage reference is missing, fetch the most recent one
           !conv.lastMessage
-            ? Message.findOne({ conversationId: conv._id })
+            ? Message.findOne({ ...visible, silent: { $ne: true } })
                 .sort({ createdAt: -1 })
-                .select("content messageType status createdAt sender")
+                .select("content messageType status createdAt sender deletedForEveryone")
                 .lean()
             : Promise.resolve(null)
         ]);
         return {
-          ...conv,
+          ...(isDirect(conv) || conv.kind === "self" ? conv : groupView(conv, userId)),
           lastMessage: conv.lastMessage || fallbackMsg,
           unreadCount,
           pinned: pinnedSet.has(conv._id.toString())
@@ -156,6 +168,7 @@ export const createOrGetConversation = async (req, res, next) => {
 
     // Find existing 1-on-1 conversation
     let conv = await Conversation.findOne({
+      kind: DIRECT,
       participants: { $all: [myId, participantId], $size: 2 }
     })
       .populate("participants", PARTICIPANT_FIELDS)

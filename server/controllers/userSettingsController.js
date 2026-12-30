@@ -1,7 +1,8 @@
 // server/controllers/userSettingsController.js
 import User from "../models/User.js";
 import FriendRequest from "../models/FriendRequest.js";
-import Conversation from "../models/Conversation.js";
+import Conversation, { DIRECT } from "../models/Conversation.js";
+import { leaveAll } from "../services/leaveAll.js";
 import Message from "../models/Message.js";
 import Notification from "../models/Notification.js";
 
@@ -100,7 +101,8 @@ export const deleteAccount = async (req, res, next) => {
     await Promise.all([
       FriendRequest.deleteMany({ $or: [{ sender: req.userId }, { receiver: req.userId }] }),
       Message.deleteMany({ $or: [{ sender: req.userId }, { receiver: req.userId }] }),
-      Conversation.deleteMany({ participants: req.userId }),
+      Conversation.deleteMany({ participants: req.userId, kind: DIRECT }),
+      leaveAll(req.userId),
       Notification.deleteMany({ $or: [{ recipient: req.userId }, { sender: req.userId }] }),
       User.findByIdAndDelete(req.userId)
     ]);

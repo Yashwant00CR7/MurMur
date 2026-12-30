@@ -79,6 +79,10 @@ const userSchema = new mongoose.Schema(
     onboardingCompleted: { type: Boolean, default: false },
     // Per-user pinned conversations
     pinnedConversations: [{ type: mongoose.Schema.Types.ObjectId, ref: "Conversation" }],
+    // Which chats are archived, muted, starred… as the app keeps it, so it follows the account
+    chatPrefs:      { type: mongoose.Schema.Types.Mixed },
+    chatPrefsAt:    { type: Date },
+    blockedUsers:   { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }], default: undefined },
     // Web Push subscription endpoints (one per device/browser)
     pushSubscriptions: [
       {

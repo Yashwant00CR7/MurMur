@@ -2,7 +2,7 @@
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, RotateCcw, Sparkles, Image as ImageIcon, X } from "lucide-react";
-import { useChat, PRESET_BUBBLE_COLORS, PRESET_WALLPAPERS } from "../context/ChatContext";
+import { useChat, PRESET_BUBBLE_COLORS, PRESET_WALLPAPERS, DEFAULT_BUBBLE, bubbleStyle } from "../context/ChatContext";
 import { useSwipeDownDismiss } from "../hooks/useSwipeDownDismiss";
 
 export const ChatCustomizerView = ({ isModal = false, onClose = () => {} }) => {
@@ -32,7 +32,7 @@ export const ChatCustomizerView = ({ isModal = false, onClose = () => {} }) => {
 
   const handleReset = () => {
     resetChatCustomization();
-    setDraftColor("#50638F");
+    setDraftColor(DEFAULT_BUBBLE);
     setDraftWallpaperId("none");
     setCustomUrl("");
   };
@@ -77,7 +77,7 @@ export const ChatCustomizerView = ({ isModal = false, onClose = () => {} }) => {
           {/* Sample Received Message */}
           <div className="flex items-start gap-2 relative z-10 max-w-[80%]">
             <div className="w-7 h-7 rounded-full bg-slate-300 dark:bg-slate-700 flex-shrink-0" />
-            <div className="px-3 py-2 rounded-2xl rounded-bl-sm bg-[#EEEEF3] dark:bg-[#303648] text-[#292B35] dark:text-[#F5F5FA] text-xs shadow-soft-sm">
+            <div className="px-3 py-2 rounded-2xl rounded-bl-sm bg-[#EEEEF3] dark:bg-dark-received text-[#292B35] dark:text-[#F5F5F7] text-xs shadow-soft-sm">
               <p>Hey! How does this wallpaper and bubble tone look?</p>
               <span className="text-[9px] text-light-muted dark:text-dark-muted block mt-0.5">10:45 AM</span>
             </div>
@@ -87,7 +87,7 @@ export const ChatCustomizerView = ({ isModal = false, onClose = () => {} }) => {
           <div className="flex justify-end relative z-10">
             <div
               className="px-3.5 py-2 rounded-2xl rounded-br-sm text-white text-xs shadow-soft-sm max-w-[80%]"
-              style={{ backgroundColor: draftColor }}
+              style={bubbleStyle(draftColor)}
             >
               <p>Loving this color palette! It feels clean and modern ✨</p>
               <span className="text-[9px] text-white/80 block mt-0.5 text-right">10:46 AM ✓✓</span>
@@ -112,7 +112,7 @@ export const ChatCustomizerView = ({ isModal = false, onClose = () => {} }) => {
                 className={`w-9 h-9 rounded-full flex items-center justify-center transition-all transform hover:scale-110 relative shadow-soft-sm ${
                   isSelected ? "ring-2 ring-offset-2 ring-primary dark:ring-offset-dark-surface scale-105" : ""
                 }`}
-                style={{ backgroundColor: swatch.color }}
+                style={bubbleStyle(swatch.color)}
                 title={swatch.name}
               >
                 {isSelected && <Check className="w-4 h-4 text-white stroke-[3]" />}

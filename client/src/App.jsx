@@ -1,6 +1,6 @@
 // client/src/App.jsx
 import React, { useEffect } from "react";
-import { Routes, Route, Navigate, useNavigate } from "react-router-dom";
+import { Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import ForgotPassword from "./pages/ForgotPassword";
@@ -19,9 +19,13 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { SocketProvider } from "./context/SocketContext";
 import { NotificationProvider, useNotifications } from "./context/NotificationContext";
 import { CallProvider } from "./context/CallContext";
+import { RoomProvider } from "./context/RoomContext";
+import RoomScreen from "./components/RoomScreen";
+import AppLock from "./components/AppLock";
 import IncomingCallModal from "./components/IncomingCallModal";
 import ActiveCallScreen from "./components/ActiveCallScreen";
 import PWAPrompt from "./components/PWAPrompt";
+import Toaster from "./components/ui/Toaster";
 
 // Spinner shown while verifying uncached token
 const AuthSpinner = () => (
@@ -50,6 +54,14 @@ const RootRedirect = () => {
   const { isAuthenticated, isAuthLoading } = useAuth();
   if (isAuthLoading) return <AuthSpinner />;
   return <Navigate to={isAuthenticated ? "/dashboard" : "/login"} replace />;
+};
+
+// A link to a group or a call: kept until you're signed in, then opened over your chats
+const LinkRoute = ({ kind }) => {
+  const { code } = useParams();
+  sessionStorage.setItem("murmur-link", JSON.stringify({ kind, code }));
+  window.dispatchEvent(new Event("murmur-link"));
+  return <Navigate to="/dashboard" replace />;
 };
 
 // Wire navigate into NotificationContext so SW click events can route
@@ -130,6 +142,10 @@ function AppRoutes() {
         }
       />
 
+      {/* Invite and call links */}
+      <Route path="/join/:code" element={<LinkRoute kind="join" />} />
+      <Route path="/call/:code" element={<LinkRoute kind="call" />} />
+
       {/* Default fallback route */}
       <Route path="/" element={<RootRedirect />} />
       <Route path="*" element={<RootRedirect />} />
@@ -144,12 +160,17 @@ function App() {
       <AuthProvider>
         <SocketProvider>
           <CallProvider>
+          <RoomProvider>
             <NotificationProvider>
               <AppRoutes />
               <IncomingCallModal />
               <ActiveCallScreen />
+              <RoomScreen />
+              <AppLock />
               <PWAPrompt />
+              <Toaster />
             </NotificationProvider>
+          </RoomProvider>
           </CallProvider>
         </SocketProvider>
       </AuthProvider>

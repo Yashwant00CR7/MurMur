@@ -2,6 +2,8 @@
 import Message from "../models/Message.js";
 import Conversation from "../models/Conversation.js";
 import User from "../models/User.js";
+import { clearedAtFor, visibleIn } from "../services/chats.js";
+import { toPayload } from "../services/messages.js";
 
 // GET /api/messages/:conversationId
 export const getMessages = async (req, res, next) => {
@@ -21,15 +23,8 @@ export const getMessages = async (req, res, next) => {
 
     // Apply per-user clear-chat filter
     const me = await User.findById(userId).select("clearedChats").lean();
-    const cleared = (me?.clearedChats || []).find(
-      (c) => c.conversationId.toString() === conversationId
-    );
-
-    const query = { conversationId };
+    const query = { $and: [visibleIn(conv, userId, clearedAtFor(me, conversationId))] };
     if (before) query.createdAt = { $lt: new Date(before) };
-    if (cleared?.clearedAt) {
-      query.createdAt = { ...(query.createdAt || {}), $gt: cleared.clearedAt };
-    }
 
     const messages = await Message.find(query)
       .populate("sender", "displayName username profilePicture")
@@ -40,7 +35,7 @@ export const getMessages = async (req, res, next) => {
     // Return in chronological order
     messages.reverse();
 
-    res.json({ success: true, messages });
+    res.json({ success: true, messages: messages.map(toPayload) });
   } catch (err) {
     next(err);
   }
@@ -63,8 +58,9 @@ export const searchMessages = async (req, res, next) => {
       return res.status(403).json({ success: false, message: "Not authorized" });
     }
 
+    const me = await User.findById(userId).select("clearedChats").lean();
     const filter = {
-      conversationId,
+      $and: [visibleIn(conv, userId, clearedAtFor(me, conversationId))],
       messageType: "text",
       deletedForEveryone: { $ne: true },
       content: { $regex: q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" }
@@ -79,7 +75,7 @@ export const searchMessages = async (req, res, next) => {
 
     const total = await Message.countDocuments(filter);
 
-    res.json({ success: true, messages: messages.reverse(), total, hasMore: messages.length === limit });
+    res.json({ success: true, messages: messages.reverse().map(toPayload), total, hasMore: messages.length === limit });
   } catch (err) {
     next(err);
   }

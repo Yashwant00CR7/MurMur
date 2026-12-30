@@ -34,6 +34,8 @@ public class Receiver extends BroadcastReceiver {
             later(() -> Quick.tell(c, "mark_message_seen", seen(c, id)));
         } else if (DECLINE.equals(action)) {
             decline(c, id);
+        } else if (PushService.wanted(c)) {
+            PushService.start(c); // started, updated, or the regular check
         }
     }
 

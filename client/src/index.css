@@ -3,26 +3,36 @@
 @tailwind utilities;
 
 :root {
-  /* Slate Blue, Lavender, Cloud, White default theme */
-  --color-primary: #50638F;
-  --color-primary-hover: #42537A;
+  /* Dusk, the default theme (ThemeContext sets these at runtime) */
+  --color-primary: #6A4FE0;
+  --color-primary-hover: #5A40CC;
   --color-secondary: #DCD5F7;
   --color-secondary-soft: #EBE7FA;
-  --color-bg-light: #F1F0F6;
+  --color-bg-light: #F4F1FA;
   --color-surface-light: #FFFFFF;
   --color-received-light: #EEEEF3;
   --color-main-light: #292B35;
-  --color-muted-light: #858795;
+  --color-muted-light: #6F6C80;
   --color-border-light: #E5E3ED;
 
-  /* Dark mode palette — lifted for readability */
-  --color-bg-dark: #1C2033;
-  --color-sidebar-dark: #232840;
-  --color-surface-dark: #2A3047;
-  --color-received-dark: #343D56;
-  --color-main-dark: #EEF0F8;
-  --color-muted-dark: #9EA5BF;
-  --color-border-dark: #3A4260;
+  /* Dark mode palette: night sky, never flat grey */
+  --color-bg-dark: #0A0913;
+  --color-sidebar-dark: #0F0D1B;
+  --color-surface-dark: #161327;
+  --color-received-dark: #252040;
+  --color-main-dark: #F4F1FA;
+  --color-muted-dark: #A098BA;
+  --color-border-dark: #2B2644;
+
+  --grad-from: #6A4FE0;
+  --grad-to: #BE4482;
+  --owl-amber: #FFB23E;
+  --aura-a: var(--grad-from);
+  --aura-b: var(--grad-to);
+}
+
+.dark {
+  --color-secondary-soft: #2A2444;
 }
 
 @layer base {
@@ -110,7 +120,98 @@
 }
 
 .animate-bubble-pop {
-  animation: murmurBubblePop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: murmurBubblePop 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes instaSpringPop {
+  0%   { opacity: 0; transform: scale(0.75) translate3d(0, 6px, 0); }
+  65%  { opacity: 1; transform: scale(1.04) translate3d(0, -1px, 0); }
+  100% { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
+}
+
+.animate-insta-pop {
+  animation: instaSpringPop 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ── Dusk: gradients, auras and the owl ─────────────────────────────────────── */
+
+.dusk-fill {
+  background-image: linear-gradient(135deg, var(--grad-from), var(--grad-to));
+  color: #fff;
+}
+
+/* A person's own colours; --aura-a/--aura-b are set inline from their name */
+.aura-fill {
+  background-image: linear-gradient(140deg, var(--aura-a), var(--aura-b));
+  color: #fff;
+}
+
+.aura-backdrop {
+  background-image:
+    radial-gradient(90% 55% at 100% 0%, color-mix(in srgb, var(--aura-a) 20%, transparent), transparent 70%),
+    radial-gradient(90% 50% at 0% 100%, color-mix(in srgb, var(--aura-b) 16%, transparent), transparent 70%);
+}
+.dark .aura-backdrop {
+  background-image:
+    radial-gradient(90% 55% at 100% 0%, color-mix(in srgb, var(--aura-a) 38%, transparent), transparent 70%),
+    radial-gradient(90% 50% at 0% 100%, color-mix(in srgb, var(--aura-b) 26%, transparent), transparent 70%);
+}
+
+.aura-ring {
+  position: relative;
+  padding: 3px;
+  border-radius: 9999px;
+}
+.aura-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(var(--owl-amber), var(--aura-b), var(--aura-a), var(--owl-amber));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: auraTurn 7s linear infinite;
+}
+@keyframes auraTurn { to { transform: rotate(1turn); } }
+
+.owl-lids {
+  transform-box: fill-box;
+  transform-origin: top;
+  transform: scaleY(0);
+  animation: owlBlink 5.2s ease-in-out infinite;
+}
+.owl-lids-closed {
+  animation: none;
+  transform: scaleY(1);
+  transition: transform 160ms ease-out;
+}
+@keyframes owlBlink {
+  0%, 95%, 100% { transform: scaleY(0); }
+  97.5%         { transform: scaleY(1); }
+}
+
+/* Hoot: the owl bounces while its call ripples outwards */
+.hoot-owl { animation: hootBounce 900ms cubic-bezier(0.3, 1.4, 0.5, 1) 1 both; }
+@keyframes hootBounce {
+  0%   { transform: scale(0.4) rotate(-14deg); }
+  45%  { transform: scale(1.14) rotate(8deg); }
+  70%  { transform: scale(0.97) rotate(-4deg); }
+  100% { transform: none; }
+}
+.hoot-wave {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid var(--owl-amber);
+  opacity: 0;
+  animation: hootWave 1100ms ease-out 3;
+}
+.hoot-wave:nth-child(2) { animation-delay: 260ms; }
+@keyframes hootWave {
+  0%   { transform: scale(0.75); opacity: 0.8; }
+  100% { transform: scale(1.7); opacity: 0; }
 }
 
 .tap-scale {
@@ -139,6 +240,11 @@
   .animate-android-sheet,
   .animate-bubble-pop,
   .animate-heart-pop,
+  .animate-insta-pop,
+  .aura-ring::before,
+  .owl-lids,
+  .hoot-owl,
+  .hoot-wave,
   .murmur-ripple {
     animation: none !important;
   }
@@ -160,7 +266,7 @@
   border-radius: 9999px;
 }
 .dark ::-webkit-scrollbar-thumb {
-  background: #3A4260;
+  background: #3A3458;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;

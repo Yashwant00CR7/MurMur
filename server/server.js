@@ -19,6 +19,10 @@ import callRoutes     from "./routes/callRoutes.js";
 import deletionRoutes from "./routes/deletionRoutes.js";
 import qrRoutes      from "./routes/qrRoutes.js";
 import pushRoutes    from "./routes/pushRoutes.js";
+import groupRoutes   from "./routes/groupRoutes.js";
+import statusRoutes  from "./routes/statusRoutes.js";
+import extrasRoutes  from "./routes/extrasRoutes.js";
+import { startJobs } from "./services/jobs.js";
 import errorHandler from "./middleware/errorHandler.js";
 import notFound from "./middleware/notFound.js";
 
@@ -34,7 +38,7 @@ app.use(cors({
     : (origin, cb) => cb(null, origin || "*"),
   credentials: true
 }));
-app.use(express.json());
+app.use(express.json({ limit: "120kb" }));
 app.use(express.urlencoded({ extended: false }));
 
 // Passport (stateless — no session needed, we use JWT)
@@ -47,6 +51,8 @@ app.get("/api/health", (req, res) => {
     success: true,
     message: "MurMur backend is running 🚀",
     version: "1.0.0",
+    // What this server can do beyond one-to-one chats; the app shows only what is listed
+    features: ["groups", "communities", "channels", "status", "scheduled", "viewOnce", "disappearing", "block", "self", "prefs", "groupCalls", "callLinks"],
     environment: process.env.NODE_ENV || "development",
     timestamp: new Date().toISOString()
   });
@@ -65,6 +71,9 @@ app.use("/api/calls",    callRoutes);
 app.use("/api/deletion", deletionRoutes);
 app.use("/api/qr",       qrRoutes);
 app.use("/api/push",     pushRoutes);
+app.use("/api/groups",   groupRoutes);
+app.use("/api/status",   statusRoutes);
+app.use("/api/extras",   extrasRoutes);
 
 // ── 404 + error handler (must be last) ───────────────────────────────────────
 app.use("/api", notFound);
@@ -77,6 +86,7 @@ const start = async () => {
 
   const httpServer = createServer(app);
   initSocket(httpServer);
+  startJobs();
 
   httpServer.listen(PORT, () => {
     console.log(`\n[Server] MurMur API    → http://localhost:${PORT}/api`);
