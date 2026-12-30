@@ -54,9 +54,7 @@ final class Notes {
         m.createNotificationChannel(calls);
         NotificationChannel ongoing = new NotificationChannel("ongoing", "During a call", NotificationManager.IMPORTANCE_LOW);
         m.createNotificationChannel(ongoing);
-        NotificationChannel quiet = new NotificationChannel("service", "Listening for messages", NotificationManager.IMPORTANCE_MIN);
-        quiet.setShowBadge(false);
-        m.createNotificationChannel(quiet);
+        m.deleteNotificationChannel("service");
     }
 
     /** Opens the app on one of its own pages. */
@@ -75,11 +73,6 @@ final class Notes {
     private static NotificationCompat.Builder base(Context c, String channel) {
         channels(c);
         return new NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.ic_notification).setColor(CORAL);
-    }
-
-    static Notification service(Context c) {
-        return base(c, "service").setGroup("service").setContentTitle("MurMur is listening").setContentText("So messages and calls reach you")
-                .setPriority(NotificationCompat.PRIORITY_MIN).setOngoing(true).setShowWhen(false).setContentIntent(open(c, "/dashboard")).build();
     }
 
     static Notification ongoing(Context c, String name) {
