@@ -9,6 +9,7 @@ import Notification from "../models/Notification.js";
 import FriendRequest from "../models/FriendRequest.js";
 import Call from "../models/Call.js";
 import { sendPushToUser } from "../utils/push.js";
+import { dispatchWebhook } from "../utils/webhook.js";
 
 // callId → { callerId, recipientId, type, startedAt, timeout, answered, answeredAt,
 //            callerSocketId, recipientSocketId, graceTimer }
@@ -108,6 +109,7 @@ const createCallMessage = async (io, callerId, recipientId, callData) => {
     const payload = msg.toObject();
     // Array of rooms → each socket receives the event once even if it is in several
     io.to([`user:${callerId}`, `user:${recipientId}`]).emit("new_message", payload);
+    dispatchWebhook("call.logged", payload).catch(() => {});
 
     // Only a call nobody answered is "missed"; a declined call was seen by the recipient
     if (callData.status === "missed") {
@@ -398,6 +400,7 @@ export const initSocket = (httpServer) => {
         // Every device of both users, once each. The status stays "sent" (one grey tick)
         // until a recipient device acknowledges with message_delivery_ack.
         io.to([`user:${receiverId}`, `user:${userId}`]).emit("new_message", payload);
+        dispatchWebhook("message.created", payload).catch(() => {});
 
         // In-app + push notification
         try {

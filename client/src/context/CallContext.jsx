@@ -19,7 +19,7 @@ async function fetchIceConfig() {
 }
 
 export const CallProvider = ({ children }) => {
-  const { socket } = useSocket();
+  const { socket, setKeepAlive } = useSocket();
 
   // ── Call state ─────────────────────────────────────────────────────────────
   const [incomingCall, setIncomingCall] = useState(null);
@@ -32,6 +32,13 @@ export const CallProvider = ({ children }) => {
   const [isSpeakerOn,  setIsSpeakerOn]  = useState(true);
   const [duration,     setDuration]     = useState(0);
   const [facingMode,   setFacingMode]   = useState("user");
+
+  // Keep the socket open while a call is ringing or in progress
+  useEffect(() => {
+    const inCall = Boolean(incomingCall || activeCall);
+    setKeepAlive?.("call", inCall);
+    return () => setKeepAlive?.("call", false);
+  }, [incomingCall, activeCall, setKeepAlive]);
 
   // ── Refs ───────────────────────────────────────────────────────────────────
   const pcRef          = useRef(null);

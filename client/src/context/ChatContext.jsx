@@ -1,4 +1,4 @@
-﻿// client/src/context/ChatContext.jsx
+// client/src/context/ChatContext.jsx
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
 import { useSocket } from "./SocketContext";
 import api from "../api/client";
@@ -543,9 +543,10 @@ export const ChatProvider = ({ children, initialUser }) => {
     socket.emit("join_conversation", activeConversationId);
   }, [socket, activeConversationId]);
 
-  // After a reconnect, fetch what arrived while offline; mark read only once the chat is visible
+  // After a reconnect (or returning from background), fetch what arrived while offline; mark read only once the chat is visible
   useEffect(() => {
     if (!socket) return;
+    let hasConnectedOnce = socket.connected;
     const markActiveSeen = () => {
       const id = activeConversationIdRef.current;
       if (id && isObjectId(id) && document.visibilityState === "visible" && getNotifSettings().readReceipts) {
@@ -561,9 +562,18 @@ export const ChatProvider = ({ children, initialUser }) => {
       }
       markActiveSeen();
     };
+    const onConnect = () => {
+      if (hasConnectedOnce) {
+        onReconnect();
+      } else {
+        hasConnectedOnce = true;
+      }
+    };
+    socket.on("connect", onConnect);
     socket.io.on("reconnect", onReconnect);
     document.addEventListener("visibilitychange", markActiveSeen);
     return () => {
+      socket.off("connect", onConnect);
       socket.io.off("reconnect", onReconnect);
       document.removeEventListener("visibilitychange", markActiveSeen);
     };
