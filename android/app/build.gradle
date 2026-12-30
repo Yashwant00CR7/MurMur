@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.murmur.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.murmur.app'
+        minSdk 24
+        targetSdk 35
+        versionCode 2
+        versionName '1.1.0'
+        resValue "string", "appName", "MurMur"
+        resValue "string", "launcherName", "MurMur"
+        resValue "string", "hostName", "murmur-app-1itv.onrender.com"
+        resValue "string", "launchUrl", "https://murmur-app-1itv.onrender.com/"
+        resValue "string", "providerAuthority", "com.murmur.app.fileprovider"
+        resValue "string", "assetStatements",
+            '[{"relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "web", "site": "https://murmur-app-1itv.onrender.com"}}]'
+    }
+
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("MURMUR_KEYSTORE_PATH")
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword System.getenv("MURMUR_KEYSTORE_PASS")
+                keyAlias System.getenv("MURMUR_KEY_ALIAS") ?: "murmur"
+                keyPassword System.getenv("MURMUR_KEY_PASS")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv("MURMUR_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

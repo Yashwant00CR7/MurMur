@@ -21,3 +21,12 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
+
+# Android build outputs & signing keys
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore
+
