@@ -1,5 +1,6 @@
 // client/src/components/MessageItem.jsx
 import React, { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   Check, CheckCheck, Play, Pause,
   FileText, Download, Trash2, X, Maximize2,
@@ -10,6 +11,8 @@ import Avatar from "./Avatar";
 import MediaLightbox from "./MediaLightbox";
 import LocationMessageBubble from "./LocationMessageBubble";
 import { useChat } from "../context/ChatContext";
+import { useBackClose } from "../hooks/useBackClose";
+import { haptic } from "../utils/haptics";
 
 const REACTIONS = ["❤️","😂","😍","😮","😢","👍","🙏","🔥","🎉","👎"];
 const QUICK_REACTIONS = ["👍","❤️","😂","😮","😢","🙏"];
@@ -227,11 +230,22 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
   const [isHovered, setIsHovered] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editText, setEditText] = useState(message.text || "");
-  const longPressTimer = useRef(null);
-  const swipeStartRef  = useRef(null);
-  const pickerRef = useRef(null);
+  const [swipeOffset, setSwipeOffset] = useState(0);
+  const [heartBurst, setHeartBurst] = useState(false);
+  const [openPickerBelow, setOpenPickerBelow] = useState(false);
+  const longPressTimer  = useRef(null);
+  const swipeStartRef   = useRef(null);
+  const swipeOffsetRef  = useRef(0);
+  const swipeSnappedRef = useRef(false);
+  const lastTapRef      = useRef(0);
+  const pickerRef       = useRef(null);
+  const pickerParentRef = useRef(null);
   const editTextareaRef = useRef(null);
   const { deleteMessage, editMessage, reactToMessage, activeConversationId, currentUser, setReplyingTo, stopLiveLocationTracking } = useChat();
+
+  useBackClose(lightboxOpen, () => setLightboxOpen(false));
+  useBackClose(showDeleteConfirm, () => setShowDeleteConfirm(false));
+  useBackClose(showReactionPicker, () => { setShowReactionPicker(false); setShowAllReactions(false); });
 
   // Close picker on outside click/tap (mobile long-press state)
   useEffect(() => {
@@ -255,32 +269,74 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
     if (!isHovered && !showReactionPicker) setShowAllReactions(false);
   }, [isHovered, showReactionPicker]);
 
-  // Mobile long-press + swipe-right-to-reply handlers
-  const handleTouchStart = useCallback((e) => {
-    swipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    longPressTimer.current = setTimeout(() => {
-      swipeStartRef.current = null; // cancel swipe when long-press fires
-      setShowReactionPicker(true);
-      setShowAllReactions(false);
-    }, 500);
+  // Double-tap / double-click ❤️ reaction toggle (Insta touch feel)
+  const triggerDoubleTapHeart = useCallback(() => {
+    if (isEditing || message.deletedForEveryone || message.status === "sending") return;
+    haptic.success();
+    reactToMessage(activeConversationId, message.id, "❤️");
+    setHeartBurst(true);
+    setTimeout(() => setHeartBurst(false), 650);
+  }, [isEditing, message.deletedForEveryone, message.status, message.id, activeConversationId, reactToMessage]);
+
+  const updatePickerPlacement = useCallback(() => {
+    const rect = pickerParentRef.current?.getBoundingClientRect();
+    setOpenPickerBelow(Boolean(rect && rect.top < 175));
   }, []);
 
+  // Mobile long-press + live swipe-right-to-reply + double-tap ❤️
+  const handleTouchStart = useCallback((e) => {
+    setIsHovered(false);
+    swipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, moved: false };
+    swipeOffsetRef.current = 0;
+    swipeSnappedRef.current = false;
+    longPressTimer.current = setTimeout(() => {
+      swipeStartRef.current = null;
+      swipeOffsetRef.current = 0;
+      setSwipeOffset(0);
+      haptic.medium();
+      updatePickerPlacement();
+      setShowReactionPicker(true);
+      setShowAllReactions(false);
+    }, 450);
+  }, [updatePickerPlacement]);
+
   const handleTouchMove = useCallback((e) => {
-    clearTimeout(longPressTimer.current);
-    if (swipeStartRef.current) {
-      const dy = Math.abs(e.touches[0].clientY - swipeStartRef.current.y);
-      if (dy > 15) swipeStartRef.current = null; // scrolling — cancel swipe
+    if (!swipeStartRef.current) return;
+    const dx = e.touches[0].clientX - swipeStartRef.current.x;
+    const dy = Math.abs(e.touches[0].clientY - swipeStartRef.current.y);
+
+    if (Math.abs(dx) > 8 || dy > 8) {
+      clearTimeout(longPressTimer.current);
+      swipeStartRef.current.moved = true;
+    }
+    if (dy > 20) {
+      swipeStartRef.current = null;
+      swipeOffsetRef.current = 0;
+      setSwipeOffset(0);
+      return;
+    }
+    if (dx > 6 && dx > dy * 1.2) {
+      const next = Math.min(68, dx * 0.78);
+      swipeOffsetRef.current = next;
+      setSwipeOffset(next);
+      if (next >= 42 && !swipeSnappedRef.current) {
+        swipeSnappedRef.current = true;
+        haptic.medium();
+      } else if (next < 42 && swipeSnappedRef.current) {
+        swipeSnappedRef.current = false;
+      }
     }
   }, []);
 
-  const handleTouchEnd = useCallback((e) => {
+  const handleTouchEnd = useCallback(() => {
     clearTimeout(longPressTimer.current);
-    if (!swipeStartRef.current) return;
     const start = swipeStartRef.current;
+    const finalSwipe = swipeOffsetRef.current;
     swipeStartRef.current = null;
-    const dx = e.changedTouches[0].clientX - start.x;
-    const dy = Math.abs(e.changedTouches[0].clientY - start.y);
-    if (dx > 60 && dx > dy * 2) {
+    swipeOffsetRef.current = 0;
+    setSwipeOffset(0);
+
+    if (finalSwipe >= 42) {
       setReplyingTo({
         messageId:   message.id,
         senderId:    message.senderId,
@@ -289,10 +345,22 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
         messageType: message.type    || "text",
         mediaUrl:    message.mediaUrl || null
       });
+      return;
     }
-  }, [setReplyingTo, message, isMe, currentUser, participant]);
+
+    if (start && !start.moved) {
+      const now = Date.now();
+      if (now - lastTapRef.current < 280) {
+        lastTapRef.current = 0;
+        triggerDoubleTapHeart();
+      } else {
+        lastTapRef.current = now;
+      }
+    }
+  }, [setReplyingTo, message, isMe, currentUser, participant, triggerDoubleTapHeart]);
 
   const handleReact = useCallback((emoji) => {
+    haptic.light();
     reactToMessage(activeConversationId, message.id, emoji);
     setShowReactionPicker(false);
     setShowAllReactions(false);
@@ -358,6 +426,7 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
   const myReaction = (message.reactions || []).find(r => r.userId === currentUser?.id)?.emoji;
 
   const handleDelete = (deleteForEveryone = false) => {
+    haptic.heavy();
     deleteMessage(activeConversationId, message.id, deleteForEveryone);
     setShowDeleteConfirm(false);
   };
@@ -411,7 +480,20 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
   }
 
   return (
-    <div className={`flex items-end gap-2 my-2.5 group ${isMe ? "justify-end" : "justify-start"}`} data-message-id={message.id}>
+    <div className={`flex items-end gap-2 my-2.5 relative group animate-bubble-pop ${isMe ? "justify-end" : "justify-start"}`} data-message-id={message.id}>
+      {/* Live swipe-to-reply feedback indicator */}
+      {swipeOffset > 8 && (
+        <div
+          className="absolute left-1 top-1/2 w-8 h-8 rounded-full bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-primary dark:text-secondary flex items-center justify-center pointer-events-none shadow-soft-sm"
+          style={{
+            opacity: Math.min(1, swipeOffset / 42),
+            transform: `translateY(-50%) scale(${Math.min(1, 0.65 + swipeOffset / 90)})`
+          }}
+        >
+          <CornerUpLeft className="w-4 h-4" />
+        </div>
+      )}
+
       {/* Participant Avatar for incoming messages */}
       {!isMe && (
         <Avatar
@@ -422,53 +504,117 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
         />
       )}
 
-      <div className={`max-w-[85%] sm:max-w-[70%] md:max-w-[60%] flex flex-col ${isMe ? "items-end" : "items-start"}`}>
+      <div
+        className={`max-w-[85%] sm:max-w-[70%] md:max-w-[60%] flex flex-col ${isMe ? "items-end" : "items-start"}`}
+        style={{
+          transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined,
+          transition: swipeOffset ? "none" : "transform 180ms ease-out"
+        }}
+      >
         {/* The Message Bubble */}
         <div
+          ref={pickerParentRef}
           className="relative"
-          onMouseEnter={() => setIsHovered(true)}
-          onMouseLeave={() => setIsHovered(false)}
+          onPointerEnter={(e) => {
+            if (e.pointerType === "mouse" && window.matchMedia?.("(hover: hover)")?.matches) {
+              updatePickerPlacement();
+              setIsHovered(true);
+            }
+          }}
+          onPointerLeave={(e) => { if (e.pointerType === "mouse") setIsHovered(false); }}
+          onDoubleClick={triggerDoubleTapHeart}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
           onTouchMove={handleTouchMove}
         >
-          {/* WhatsApp-style emoji reaction pill — floats above bubble on hover / long-press */}
+          {/* Floating ❤️ heart burst on double tap */}
+          {heartBurst && (
+            <div className="absolute inset-0 z-40 flex items-center justify-center pointer-events-none animate-heart-pop">
+              <span className="text-3xl drop-shadow-lg">❤️</span>
+            </div>
+          )}
+
+          {/* Emoji reaction picker — floats above/below bubble on mouse hover / mobile long-press */}
           <div
             ref={pickerRef}
-            className={`absolute z-30 bottom-full mb-2 ${isMe ? "right-0" : "left-0"} transition-opacity duration-150 ${
+            className={`absolute z-30 ${openPickerBelow ? "top-full mt-2" : "bottom-full mb-2"} ${isMe ? "right-0" : "left-0"} transition-opacity duration-150 ${
               !isEditing && (isHovered || showReactionPicker)
                 ? "opacity-100 pointer-events-auto"
                 : "opacity-0 pointer-events-none"
             }`}
           >
-            <div className="flex items-center gap-0.5 px-2 py-1.5 rounded-full bg-[#2a3942] dark:bg-[#1f2c34] shadow-xl border border-white/10">
-              {(showAllReactions ? REACTIONS : QUICK_REACTIONS).map((emoji) => (
+            <div className="flex flex-col gap-1.5 items-stretch">
+              <div className="flex items-center gap-0.5 px-2 py-1.5 rounded-full bg-[#2a3942] dark:bg-[#1f2c34] shadow-xl border border-white/10">
+                {(showAllReactions ? REACTIONS : QUICK_REACTIONS).map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); handleReact(emoji); }}
+                    className={`text-xl w-9 h-9 flex items-center justify-center rounded-full transition-all duration-150 hover:scale-125 hover:bg-white/15 ${
+                      myReaction === emoji ? "bg-white/20 scale-110" : ""
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
                 <button
-                  key={emoji}
                   type="button"
-                  onClick={(e) => { e.stopPropagation(); handleReact(emoji); }}
-                  className={`text-xl w-9 h-9 flex items-center justify-center rounded-full transition-all duration-150 hover:scale-125 hover:bg-white/15 ${
-                    myReaction === emoji ? "bg-white/20 scale-110" : ""
-                  }`}
+                  onClick={(e) => { e.stopPropagation(); setShowAllReactions((v) => !v); }}
+                  className="w-8 h-8 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white text-sm font-bold transition-all"
+                  title={showAllReactions ? "Show less" : "More reactions"}
                 >
-                  {emoji}
+                  {showAllReactions ? "✕" : "+"}
                 </button>
-              ))}
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); setShowAllReactions((v) => !v); }}
-                className="w-8 h-8 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white text-sm font-bold transition-all"
-                title={showAllReactions ? "Show less" : "More reactions"}
-              >
-                {showAllReactions ? "✕" : "+"}
-              </button>
+              </div>
+
+              {/* Mobile long-press quick actions (Reply / Edit / Unsend) */}
+              {showReactionPicker && (
+                <div className={`flex items-center gap-1 px-2 py-1.5 rounded-2xl bg-[#2a3942] dark:bg-[#1f2c34] border border-white/10 shadow-xl text-xs font-semibold text-white ${isMe ? "self-end" : "self-start"}`}>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setReplyingTo({
+                        messageId:   message.id,
+                        senderId:    message.senderId,
+                        senderName:  isMe ? (currentUser?.displayName || "You") : (participant?.displayName || "User"),
+                        content:     message.text    || "",
+                        messageType: message.type    || "text",
+                        mediaUrl:    message.mediaUrl || null
+                      });
+                      setShowReactionPicker(false);
+                    }}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl hover:bg-white/10"
+                  >
+                    <CornerUpLeft className="w-3.5 h-3.5" /> Reply
+                  </button>
+                  {isMe && (!message.type || message.type === "text") && !isSending && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setShowReactionPicker(false); handleStartEdit(); }}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl hover:bg-white/10"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
+                  )}
+                  {!isSending && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setShowReactionPicker(false); setShowDeleteConfirm(true); }}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-rose-400 hover:bg-rose-500/15"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Side action bar: reply + edit + delete — appears beside bubble on hover */}
+          {/* Side action bar: reply + edit + delete — appears beside bubble on desktop hover */}
           {!isEditing && (
             <div
-              className={`absolute top-1 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-20 ${
+              className={`hidden md:flex absolute top-1 items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-20 ${
                 isMe ? "right-full mr-1.5" : "left-full ml-1.5"
               }`}
             >
@@ -511,8 +657,8 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
           )}
 
           <div
-            className={`px-4 py-2.5 rounded-2xl shadow-soft-sm text-sm relative transition-all ${
-              isSending ? "opacity-70" : ""
+            className={`px-4 py-2.5 rounded-2xl shadow-soft-sm text-sm relative transition-all select-none ${
+              isSending ? "opacity-95" : ""
             } ${
               isMe
                 ? "text-white rounded-br-sm"
@@ -757,14 +903,14 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
           </div>
         )}
 
-        {/* WhatsApp-style delete sheet */}
-        {showDeleteConfirm && (
+        {/* Delete sheet (portaled to body so composer never intercepts taps) */}
+        {showDeleteConfirm && createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+            className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
             onClick={() => setShowDeleteConfirm(false)}
           >
             <div
-              className="w-full max-w-xs rounded-2xl bg-light-surface dark:bg-[#1e2535] shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-3 duration-200"
+              className="w-full max-w-xs rounded-2xl bg-light-surface dark:bg-[#1e2535] shadow-2xl overflow-hidden animate-android-sheet"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Message preview */}
@@ -806,7 +952,8 @@ const MessageItem = ({ message, isMe, participant, customBubbleColor }) => {
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
       </div>
 

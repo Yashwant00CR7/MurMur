@@ -1,5 +1,6 @@
 // client/src/components/UserProfileModal.jsx
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   X, MessageSquare, Sparkles, MapPin, Calendar,
   Users, ShieldCheck, UserPlus, UserCheck, Loader2, Check
@@ -7,10 +8,10 @@ import {
 import Avatar from "./Avatar";
 import { useChat } from "../context/ChatContext";
 import { useNavigate } from "react-router-dom";
+import { consumeOverlayForNavigate } from "../hooks/useBackClose";
+import { useSwipeDownDismiss } from "../hooks/useSwipeDownDismiss";
 
 const UserProfileModal = ({ user, isOpen, onClose, onFriendAction }) => {
-  if (!isOpen || !user) return null;
-
   const {
     getFriendshipStatus, sendFriendRequest, acceptFriendRequest,
     cancelFriendRequest, startChatWithUser, sentRequests, friendRequests
@@ -19,16 +20,29 @@ const UserProfileModal = ({ user, isOpen, onClose, onFriendAction }) => {
   const [actionPending, setActionPending] = useState(false);
   const [localStatus, setLocalStatus] = useState(null); // override after action
 
+  useEffect(() => {
+    setLocalStatus(null);
+    setActionPending(false);
+  }, [user?.id, isOpen]);
+
+  const swipeDown = useSwipeDownDismiss({ enabled: Boolean(isOpen && user), onClose });
+
+  if (!isOpen || !user) return null;
+
   const status = localStatus ?? (user.friendshipStatus || getFriendshipStatus(user.id));
 
   // Look up real request IDs from context
   const sentReq     = sentRequests.find((r) => r.userId === user.id);
   const receivedReq = friendRequests.find((r) => r.userId === user.id);
 
-  const handleMessage = () => {
-    startChatWithUser(user);
+  const handleMessage = async () => {
+    const convId = await startChatWithUser(user);
+    const shouldReplace = consumeOverlayForNavigate();
     onClose();
-    navigate("/dashboard");
+    navigate(convId ? `/dashboard/chat/${convId}` : "/dashboard", {
+      replace: shouldReplace,
+      state: { hasInboxBelow: true }
+    });
   };
 
   const doAction = async (fn, newStatus) => {
@@ -95,9 +109,18 @@ const UserProfileModal = ({ user, isOpen, onClose, onFriendAction }) => {
     );
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150">
-      <div className="bg-light-surface dark:bg-dark-surface rounded-3xl max-w-md w-full border border-light-border dark:border-dark-border shadow-soft-lg overflow-hidden relative">
+  return createPortal(
+    <div
+      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[80] flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-150"
+      style={{ opacity: swipeDown.opacity }}
+      onClick={onClose}
+      {...swipeDown.handlers}
+    >
+      <div
+        className="bg-light-surface dark:bg-dark-surface rounded-3xl max-w-md w-full border border-light-border dark:border-dark-border shadow-soft-lg overflow-hidden relative animate-android-sheet"
+        style={swipeDown.sheetStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Banner Cover */}
         <div className="h-28 bg-gradient-to-r from-primary via-primary-hover to-secondary relative p-4 flex justify-between items-start">
           <span className="px-3 py-1 rounded-full bg-black/20 backdrop-blur-sm text-white text-[11px] font-semibold flex items-center gap-1">
@@ -207,7 +230,8 @@ const UserProfileModal = ({ user, isOpen, onClose, onFriendAction }) => {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

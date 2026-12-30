@@ -1,5 +1,5 @@
 ﻿// client/src/pages/Register.jsx
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Sparkles,
@@ -19,6 +19,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import OTPVerification from "./OTPVerification";
 import { useTheme } from "../context/ThemeContext";
+import { warmUpBackend } from "../api/client";
 
 const Register = () => {
   const { initRegistration } = useAuth();
@@ -40,6 +41,10 @@ const Register = () => {
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+
+  useEffect(() => {
+    warmUpBackend();
+  }, []);
 
   const passwordsMatch = password && confirmPassword && password === confirmPassword;
   const passwordsMismatch = confirmPassword && password !== confirmPassword;
@@ -99,13 +104,13 @@ const Register = () => {
         expiresAt={otpSession.expiresAt}
         displayName={otpSession.displayName}
         onBack={() => setOtpSession(null)}
-        onSuccess={() => navigate("/setup-profile")}
+        onSuccess={() => navigate("/setup-profile", { replace: true })}
       />
     );
   }
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-light-bg dark:bg-dark-bg text-light-main dark:text-dark-main relative selection:bg-secondary selection:text-light-main transition-colors duration-300 py-10">
+    <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 bg-light-bg dark:bg-dark-bg text-light-main dark:text-dark-main relative selection:bg-secondary selection:text-light-main transition-colors duration-300 py-10 overflow-x-hidden">
       {/* Theme Toggle Button */}
       <div className="absolute top-6 right-6 z-20">
         <button
@@ -172,7 +177,7 @@ const Register = () => {
                 }}
                 placeholder="Alex Rivera"
                 required
-                className="w-full pl-11 pr-4 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
+                className="w-full pl-11 pr-4 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
               />
             </div>
           </div>
@@ -194,7 +199,7 @@ const Register = () => {
                 }}
                 placeholder="alex_rivera"
                 required
-                className="w-full pl-9 pr-4 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
+                className="w-full pl-9 pr-4 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
               />
             </div>
             {username && (
@@ -219,7 +224,7 @@ const Register = () => {
                 }}
                 placeholder="alex.rivera@murmur.app"
                 required
-                className="w-full pl-11 pr-4 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
+                className="w-full pl-11 pr-4 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
               />
             </div>
           </div>
@@ -239,7 +244,7 @@ const Register = () => {
                 }}
                 placeholder="At least 6 characters"
                 required
-                className="w-full pl-11 pr-11 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
+                className="w-full pl-11 pr-11 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all"
               />
               <button
                 type="button"
@@ -279,7 +284,7 @@ const Register = () => {
                 }}
                 placeholder="Re-enter your password"
                 required
-                className={`w-full pl-11 pr-11 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 transition-all ${
+                className={`w-full pl-11 pr-11 py-3 rounded-2xl bg-light-bg dark:bg-dark-sidebar border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 transition-all ${
                   passwordsMismatch
                     ? "border-rose-400 focus:ring-rose-400"
                     : passwordsMatch

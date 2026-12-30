@@ -1,5 +1,6 @@
 // client/src/components/QRCodeModal.jsx
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import {
   X, Download, Share2, RefreshCw, QrCode, Loader2, AlertCircle, Check
 } from "lucide-react";
@@ -7,6 +8,7 @@ import QRCode from "qrcode";
 import api from "../api/client";
 import Avatar from "./Avatar";
 import { useChat } from "../context/ChatContext";
+import { useSwipeDownDismiss } from "../hooks/useSwipeDownDismiss";
 
 const QRCodeModal = ({ onClose }) => {
   const { currentUser } = useChat();
@@ -18,6 +20,7 @@ const QRCodeModal = ({ onClose }) => {
   const [error,     setError]     = useState("");
   const [copied,    setCopied]    = useState(false);
   const [shared,    setShared]    = useState(false);
+  const swipeDown = useSwipeDownDismiss({ enabled: true, onClose });
 
   const QR_DATA = (t) => `murmur://qr/${t}`;
 
@@ -109,9 +112,18 @@ const QRCodeModal = ({ onClose }) => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-light-surface dark:bg-dark-surface rounded-3xl border border-light-border dark:border-dark-border shadow-soft-lg overflow-hidden">
+  return createPortal(
+    <div
+      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[80] flex items-center justify-center p-4"
+      style={{ opacity: swipeDown.opacity }}
+      onClick={onClose}
+      {...swipeDown.handlers}
+    >
+      <div
+        className="w-full max-w-sm bg-light-surface dark:bg-dark-surface rounded-3xl border border-light-border dark:border-dark-border shadow-soft-lg overflow-hidden animate-android-sheet"
+        style={swipeDown.sheetStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
 
         {/* Header */}
         <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-light-border/60 dark:border-dark-border/60">
@@ -214,7 +226,8 @@ const QRCodeModal = ({ onClose }) => {
           </p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

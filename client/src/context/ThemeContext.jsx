@@ -62,14 +62,14 @@ export const PRESET_THEMES = [
 export const ThemeContext = createContext();
 
 export const ThemeProvider = ({ children }) => {
-  // 1. Dark vs Light Mode (defaults to light mode)
+  // 1. Dark vs Light Mode (defaults to dark mode on MurMur Midnight Slate)
   const [theme, setTheme] = useState(() => {
     try {
       const saved = localStorage.getItem("murmur-theme-mode");
-      if (saved) return saved;
-      return "light";
+      if (saved === "light" || saved === "dark") return saved;
+      return "dark";
     } catch {
-      return "light";
+      return "dark";
     }
   });
 
@@ -87,7 +87,7 @@ export const ThemeProvider = ({ children }) => {
     }
   });
 
-  // Apply dark class and theme mode persistence
+  // Apply dark class, theme-color meta tag, and theme mode persistence
   useEffect(() => {
     const root = document.documentElement;
     if (theme === "dark") {
@@ -95,12 +95,16 @@ export const ThemeProvider = ({ children }) => {
     } else {
       root.classList.remove("dark");
     }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", theme === "dark" ? "#171923" : activeTheme.primary);
+    }
     try {
       localStorage.setItem("murmur-theme-mode", theme);
     } catch (e) {
       console.warn("Could not save theme mode", e);
     }
-  }, [theme]);
+  }, [theme, activeTheme.primary]);
 
   // Apply CSS custom variables whenever activeTheme changes
   useEffect(() => {
@@ -148,7 +152,7 @@ export const ThemeProvider = ({ children }) => {
 
   const resetToDefaultTheme = () => {
     setActiveTheme(PRESET_THEMES[0]);
-    setTheme("light");
+    setTheme("dark");
   };
 
   return (

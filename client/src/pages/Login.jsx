@@ -1,5 +1,5 @@
 ﻿// client/src/pages/Login.jsx
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Mail,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { warmUpBackend } from "../api/client";
 
 const Login = () => {
   const { login, oauthError } = useAuth();
@@ -27,6 +28,10 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe]   = useState(true);
   const [isLoading, setIsLoading]     = useState(false);
+
+  useEffect(() => {
+    warmUpBackend();
+  }, []);
   const [errorMessage, setErrorMessage] = useState(
     !oauthError ? ""
       : oauthError === "email_exists"
@@ -46,14 +51,14 @@ const Login = () => {
     setIsLoading(false);
 
     if (result.success) {
-      navigate(result.user?.onboardingCompleted ? "/dashboard" : "/onboarding");
+      navigate(result.user?.onboardingCompleted ? "/dashboard" : "/onboarding", { replace: true });
     } else {
       setErrorMessage(result.error || "Login failed. Please check your credentials.");
     }
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4 bg-light-bg dark:bg-dark-bg transition-colors duration-300 relative">
+    <div className="min-h-[100dvh] w-full flex items-center justify-center p-4 bg-light-bg dark:bg-dark-bg transition-colors duration-300 relative overflow-y-auto overflow-x-hidden">
       {/* Theme toggle */}
       <div className="absolute top-5 right-5 z-20">
         <button
@@ -112,7 +117,7 @@ const Login = () => {
                 onChange={(e) => { setIdentifier(e.target.value); if (errorMessage) setErrorMessage(""); }}
                 placeholder="Enter your email"
                 required
-                className="w-full pl-10 pr-4 py-3 rounded-xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-sm text-light-main dark:text-dark-main placeholder:text-light-muted dark:placeholder:text-dark-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+                className="w-full pl-10 pr-4 py-3 rounded-xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted dark:placeholder:text-dark-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
               />
             </div>
           </div>
@@ -130,7 +135,7 @@ const Login = () => {
                 onChange={(e) => { setPassword(e.target.value); if (errorMessage) setErrorMessage(""); }}
                 placeholder="••••••••"
                 required
-                className="w-full pl-10 pr-10 py-3 rounded-xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-sm text-light-main dark:text-dark-main placeholder:text-light-muted dark:placeholder:text-dark-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+                className="w-full pl-10 pr-10 py-3 rounded-xl bg-light-bg dark:bg-dark-sidebar border border-light-border dark:border-dark-border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted dark:placeholder:text-dark-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
               />
               <button
                 type="button"

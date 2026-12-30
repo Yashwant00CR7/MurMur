@@ -8,6 +8,9 @@ import EmojiPicker, { Theme as EmojiTheme } from "emoji-picker-react";
 import { useChat } from "../context/ChatContext";
 import { useTheme } from "../context/ThemeContext";
 import LocationShareModal from "./LocationShareModal";
+import { useBackClose } from "../hooks/useBackClose";
+import { haptic } from "../utils/haptics";
+import { triggerRipple } from "../utils/ripple";
 
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
@@ -47,6 +50,7 @@ const MessageInput = ({ conversationId }) => {
 
   // File upload state
   const [showLocationModal, setShowLocationModal] = useState(false);
+  useBackClose(showLocationModal, () => setShowLocationModal(false));
   const [pendingFile, setPendingFile] = useState(null);       // { file, preview?, type, label }
   const [uploadProgress, setUploadProgress] = useState(0);    // 0-100
   const [uploading, setUploading] = useState(false);
@@ -170,6 +174,7 @@ const MessageInput = ({ conversationId }) => {
 
     // Send pure-text message
     if (hasText && !hasFile) {
+      haptic.success();
       clearTimeout(typingTimerRef.current);
       stopTyping(conversationId);
       sendMessage(conversationId, { type: "text", text: text.trim(), replyTo: replyingTo });
@@ -459,7 +464,10 @@ const MessageInput = ({ conversationId }) => {
   const canSend = (text.trim().length > 0 || Boolean(pendingFile) || Boolean(pendingVoice)) && !uploading;
 
   return (
-    <div className="px-2 py-2 md:p-4 bg-light-surface dark:bg-dark-surface border-t border-light-border dark:border-dark-border relative flex-shrink-0">
+    <div
+      className="px-2 py-2 md:p-4 bg-light-surface dark:bg-dark-surface border-t border-light-border dark:border-dark-border relative flex-shrink-0"
+      style={{ paddingBottom: "max(8px, env(safe-area-inset-bottom, 8px))" }}
+    >
       {/* Hidden file input */}
       <input
         ref={fileInputRef}
@@ -737,12 +745,13 @@ const MessageInput = ({ conversationId }) => {
           <button
             type="button"
             onClick={() => { setShowAttachMenu(!showAttachMenu); setShowEmojis(false); }}
-            className={`p-2 md:p-2.5 rounded-xl transition-colors flex-shrink-0 ${
+            className={`p-2 md:p-2.5 rounded-xl transition-all active:scale-95 flex-shrink-0 ${
               showAttachMenu
                 ? "bg-primary text-white"
                 : "text-light-muted dark:text-dark-muted hover:text-light-main dark:hover:text-dark-main hover:bg-light-bg dark:hover:bg-dark-bg"
             }`}
             title="Attach file, photo or video"
+            aria-label="Attach media"
           >
             <Paperclip className="w-5 h-5" />
           </button>
@@ -770,7 +779,7 @@ const MessageInput = ({ conversationId }) => {
             onKeyDown={handleKeyDown}
             placeholder={pendingFile ? "Add a caption…" : "Message…"}
             rows={1}
-            className="flex-1 py-2.5 px-3 md:px-4 rounded-2xl bg-light-bg dark:bg-dark-bg border border-light-border/60 dark:border-dark-border/60 text-sm text-light-main dark:text-dark-main placeholder:text-light-muted dark:placeholder:text-dark-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all resize-none overflow-hidden leading-relaxed"
+            className="flex-1 py-2.5 px-3 md:px-4 rounded-2xl bg-light-bg dark:bg-dark-bg border border-light-border/60 dark:border-dark-border/60 text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted dark:placeholder:text-dark-muted focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition-all resize-none overflow-hidden leading-relaxed"
             style={{ minHeight: "42px", maxHeight: "120px" }}
           />
 
@@ -789,11 +798,19 @@ const MessageInput = ({ conversationId }) => {
           {/* Send Button */}
           <button
             type="button"
-            onClick={pendingVoice ? sendVoiceMessage : handleSubmit}
+            onClick={(e) => {
+              triggerRipple(e);
+              if (pendingVoice) {
+                haptic.success();
+                sendVoiceMessage();
+              } else {
+                handleSubmit();
+              }
+            }}
             disabled={!canSend}
-            className={`p-2 md:p-2.5 rounded-xl transition-all shadow-soft flex items-center justify-center flex-shrink-0 ${
+            className={`ripple-surface p-2 md:p-2.5 rounded-xl transition-all shadow-soft flex items-center justify-center flex-shrink-0 ${
               canSend
-                ? "bg-primary text-white hover:bg-primary-hover transform active:scale-95"
+                ? "bg-primary text-white hover:bg-primary-hover transform active:scale-90"
                 : "bg-light-border dark:bg-dark-border text-light-muted dark:text-dark-muted cursor-not-allowed"
             }`}
             title="Send Message"

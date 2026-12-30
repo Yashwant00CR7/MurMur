@@ -9,7 +9,9 @@ import {
   Check,
   LogOut,
   Trash2,
-  QrCode
+  QrCode,
+  Settings as SettingsIcon,
+  PhoneCall
 } from "lucide-react";
 import Avatar from "../components/Avatar";
 import EditProfileModal from "../components/EditProfileModal";
@@ -18,6 +20,7 @@ import QRCodeModal from "../components/QRCodeModal";
 import { useChat } from "../context/ChatContext";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
+import { useBackClose } from "../hooks/useBackClose";
 
 // Convert a data-URL to a Blob for FormData upload
 const dataUrlToBlob = (dataUrl) => {
@@ -38,6 +41,10 @@ const Profile = () => {
   const [showDeleteModal, setShowDeleteModal]   = useState(false);
   const [showQRModal, setShowQRModal]           = useState(false);
   const [toastMessage, setToastMessage]         = useState("");
+
+  useBackClose(isModalOpen, () => setIsModalOpen(false));
+  useBackClose(showQRModal, () => setShowQRModal(false));
+  useBackClose(showDeleteModal, () => setShowDeleteModal(false));
 
   const handleSaveProfile = async (updatedData) => {
     const formData = new FormData();
@@ -99,18 +106,36 @@ const Profile = () => {
       {/* Profile Header Banner & Avatar Card */}
       <div className="rounded-3xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border shadow-soft overflow-hidden">
         {/* Decorative Cover */}
-        <div className="h-40 md:h-52 bg-gradient-to-r from-primary via-primary-hover to-secondary relative p-4 flex justify-between items-start">
-          <div className="px-3 py-1.5 rounded-full bg-black/20 backdrop-blur-sm text-white text-xs font-semibold flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-secondary" />
-            <span>MurMur Profile</span>
+        <div className="h-40 md:h-52 bg-gradient-to-r from-primary via-primary-hover to-secondary relative p-3.5 sm:p-4 flex justify-between items-start gap-2">
+          <div className="px-2.5 sm:px-3 py-1.5 rounded-full bg-black/20 backdrop-blur-sm text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap flex-shrink-0">
+            <Sparkles className="w-3.5 h-3.5 text-secondary flex-shrink-0" />
+            <span><span className="hidden sm:inline">MurMur </span>Profile</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate("/dashboard/calls")}
+              aria-label="Call History"
+              title="Call History"
+              className="md:hidden p-2 rounded-full bg-black/30 backdrop-blur-sm text-white border border-white/20 hover:bg-black/45 active:scale-95 transition-all"
+            >
+              <PhoneCall className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/dashboard/settings")}
+              aria-label="Settings"
+              title="Settings"
+              className="md:hidden p-2 rounded-full bg-black/30 backdrop-blur-sm text-white border border-white/20 hover:bg-black/45 active:scale-95 transition-all"
+            >
+              <SettingsIcon className="w-3.5 h-3.5" />
+            </button>
             {/* Quick Online Status Dropdown Pill */}
             <select
               value={currentUser.status || "online"}
               onChange={(e) => handleQuickStatusChange(e.target.value)}
-              className="bg-black/30 backdrop-blur-sm text-white text-xs font-semibold px-3 py-1.5 rounded-full border border-white/20 focus:outline-none cursor-pointer"
+              className="bg-black/30 backdrop-blur-sm text-white text-xs font-semibold px-2.5 sm:px-3 py-1.5 rounded-full border border-white/20 focus:outline-none cursor-pointer"
             >
               <option value="online" className="text-black">🟢 Online</option>
               <option value="away" className="text-black">🟡 Away</option>
@@ -247,7 +272,7 @@ const Profile = () => {
               type="button"
               onClick={() => {
                 logout();
-                navigate("/login");
+                navigate("/login", { replace: true });
               }}
               className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 transition-colors"
             >
@@ -289,7 +314,7 @@ const Profile = () => {
           onClose={() => setShowDeleteModal(false)}
           onDeleted={() => {
             logout();
-            navigate("/login?deleted=true");
+            navigate("/login?deleted=true", { replace: true });
           }}
         />
       )}

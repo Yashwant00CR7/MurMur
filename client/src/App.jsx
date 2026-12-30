@@ -23,9 +23,9 @@ import IncomingCallModal from "./components/IncomingCallModal";
 import ActiveCallScreen from "./components/ActiveCallScreen";
 import PWAPrompt from "./components/PWAPrompt";
 
-// Spinner shown while the JWT token is being verified on startup
+// Spinner shown while verifying uncached token
 const AuthSpinner = () => (
-  <div className="flex h-screen w-screen items-center justify-center bg-light-bg dark:bg-dark-bg">
+  <div className="flex h-[100dvh] w-screen items-center justify-center bg-light-bg dark:bg-dark-bg">
     <span className="w-9 h-9 border-4 border-primary border-t-transparent rounded-full animate-spin" />
   </div>
 );
@@ -101,6 +101,7 @@ function AppRoutes() {
       >
         <Route index element={<Chat />} />
         <Route path="chat" element={<Chat />} />
+        <Route path="chat/:conversationId" element={<Chat />} />
         <Route path="friends" element={<Friends />} />
         <Route path="discover" element={<Discover />} />
         <Route path="requests" element={<FriendRequests />} />

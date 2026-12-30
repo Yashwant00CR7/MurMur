@@ -1,5 +1,6 @@
 // client/src/components/ChatHeader.jsx
 import React, { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft, MoreVertical, Palette, Trash2, X,
   AlertTriangle, Image, FileText, Download, Film, Lock, Phone, Video, Search, Pin, PinOff
@@ -9,6 +10,7 @@ import MediaLightbox from "./MediaLightbox";
 import ChatSearch from "./ChatSearch";
 import { useChat } from "../context/ChatContext";
 import { useCall } from "../context/CallContext";
+import { useBackClose } from "../hooks/useBackClose";
 
 const formatLastSeen = (lastSeenAt) => {
   if (!lastSeenAt) return "Recently";
@@ -41,6 +43,11 @@ const ChatHeader = ({ participant, onBack, onToggleThemeCustomizer }) => {
   const { clearChat, togglePin, activeConversationId, activeConversation, typingIndicators, messages } = useChat();
   const { startCall, activeCall } = useCall();
   const menuRef = useRef(null);
+
+  useBackClose(showInfoPanel, () => { setShowInfoPanel(false); setInfoTab("info"); });
+  useBackClose(showClearConfirm, () => setShowClearConfirm(false));
+  useBackClose(showSearch, () => setShowSearch(false));
+  useBackClose(Boolean(lightbox), () => setLightbox(null));
 
   const mediaImages = (messages[activeConversationId] || []).filter((m) => m.type === "image" && m.mediaUrl);
   const mediaVideos = (messages[activeConversationId] || []).filter((m) => m.type === "video" && m.mediaUrl);
@@ -82,13 +89,20 @@ const ChatHeader = ({ participant, onBack, onToggleThemeCustomizer }) => {
   return (
     <>
       {/* ── Top bar ─────────────────────────────────────────────────── */}
-      <div className="h-14 md:h-16 px-3 md:px-5 bg-light-surface dark:bg-dark-surface border-b border-light-border dark:border-dark-border flex items-center justify-between select-none flex-shrink-0 z-10">
+      <div
+        className="px-3 md:px-5 bg-light-surface dark:bg-dark-surface border-b border-light-border dark:border-dark-border flex items-center justify-between select-none flex-shrink-0 z-10"
+        style={{
+          minHeight: "calc(56px + env(safe-area-inset-top, 0px))",
+          paddingTop: "env(safe-area-inset-top, 0px)"
+        }}
+      >
         {/* Left */}
         <div className="flex items-center gap-2 min-w-0">
           {onBack && (
             <button
               onClick={onBack}
-              className="md:hidden p-2 -ml-1 rounded-xl text-light-muted dark:text-dark-muted hover:bg-light-bg dark:hover:bg-dark-bg transition-colors flex-shrink-0"
+              aria-label="Back to chats"
+              className="md:hidden p-2 -ml-1 rounded-xl text-light-muted dark:text-dark-muted hover:bg-light-bg dark:hover:bg-dark-bg active:scale-90 transition-all flex-shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -223,9 +237,9 @@ const ChatHeader = ({ participant, onBack, onToggleThemeCustomizer }) => {
       )}
 
       {/* ── Info Panel — bottom sheet on mobile, centered modal on desktop ── */}
-      {showInfoPanel && (
+      {showInfoPanel && createPortal(
         <div
-          className="fixed inset-0 z-[60] flex flex-col justify-end md:items-center md:justify-center"
+          className="fixed inset-0 z-[80] flex flex-col justify-end md:items-center md:justify-center"
           onClick={closeInfo}
         >
           {/* Backdrop */}
@@ -420,13 +434,14 @@ const ChatHeader = ({ participant, onBack, onToggleThemeCustomizer }) => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* ── Clear Chat confirm ───────────────────────────────────────── */}
-      {showClearConfirm && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
-          <div className="bg-light-surface dark:bg-dark-surface rounded-3xl max-w-sm w-full p-5 shadow-soft-lg space-y-4">
+      {showClearConfirm && createPortal(
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[85] flex items-center justify-center p-4" onClick={() => setShowClearConfirm(false)}>
+          <div className="bg-light-surface dark:bg-dark-surface rounded-3xl max-w-sm w-full p-5 shadow-soft-lg space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-100 dark:bg-rose-900/30 flex items-center justify-center flex-shrink-0">
                 <AlertTriangle className="w-5 h-5 text-rose-500" />
@@ -446,14 +461,15 @@ const ChatHeader = ({ participant, onBack, onToggleThemeCustomizer }) => {
                 Cancel
               </button>
               <button
-                onClick={() => { clearChat(activeConversationId); setShowClearConfirm(false); }}
+                onClick={() => { clearChat(activeConversationId); setShowClearConfirm(false); onBack?.(); }}
                 className="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold transition-colors"
               >
                 Clear Chat
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {lightbox && (

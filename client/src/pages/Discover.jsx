@@ -9,6 +9,7 @@ import UserProfileModal from "../components/UserProfileModal";
 import QRScannerModal from "../components/QRScannerModal";
 import { useChat } from "../context/ChatContext";
 import api from "../api/client";
+import { useBackClose } from "../hooks/useBackClose";
 
 const Discover = () => {
   const { getFriendshipStatus, sendFriendRequest, loadFriends } = useChat();
@@ -21,6 +22,9 @@ const Discover = () => {
   const [selectedUser, setSelectedUser]         = useState(null);
   const [showQRScanner, setShowQRScanner]       = useState(false);
   const [pendingActions, setPendingActions]     = useState({}); // userId → 'sending'|'sent'|'error'
+
+  useBackClose(Boolean(selectedUser), () => setSelectedUser(null));
+  useBackClose(showQRScanner, () => setShowQRScanner(false));
 
   // Recently searched: store normalized user objects in localStorage
   const [recentSearches, setRecentSearches] = useState(() => {
@@ -169,7 +173,7 @@ const Discover = () => {
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search people by name or @username…"
-          className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-soft transition-all"
+          className="w-full pl-11 pr-10 py-3.5 rounded-2xl bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border text-base md:text-sm text-light-main dark:text-dark-main placeholder:text-light-muted focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-soft transition-all"
         />
         {searchQuery && (
           <button onClick={() => setSearchQuery("")} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-light-muted hover:text-light-main p-1">

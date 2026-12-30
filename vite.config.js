@@ -15,7 +15,7 @@ export default defineConfig({
         name: "MurMur",
         short_name: "MurMur",
         description: "Your people. Your conversations. Your space.",
-        theme_color: "#50638F",
+        theme_color: "#171923",
         background_color: "#1C2033",
         display: "standalone",
         orientation: "portrait",

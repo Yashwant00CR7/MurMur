@@ -1,19 +1,35 @@
 // client/src/components/PWAPrompt.jsx
 // Shows an install banner + asks for notification permission on first visit
 import React, { useState, useEffect, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import { Download, Bell, X, Smartphone } from "lucide-react";
 import { usePushNotifications } from "../hooks/usePushNotifications";
 
+const isRunningAsApp = () => {
+  if (typeof window === "undefined") return false;
+  return (
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true ||
+    document.referrer?.startsWith("android-app://")
+  );
+};
+
 const PWAPrompt = () => {
-  const [installPrompt, setInstallPrompt] = useState(null);
+  const location = useLocation();
   const [showInstall, setShowInstall]     = useState(false);
   const [showNotifAsk, setShowNotifAsk]   = useState(false);
-  const [dismissed, setDismissed]         = useState(false);
-  const { permission, subscribe }         = usePushNotifications();
+  const { subscribe }                     = usePushNotifications();
   const deferredRef = useRef(null);
 
-  // Capture the browser's beforeinstallprompt event
+  const isSuppressRoute =
+    location.pathname.startsWith("/dashboard/chat/") ||
+    location.pathname === "/dashboard/settings" ||
+    location.pathname === "/dashboard/calls" ||
+    !location.pathname.startsWith("/dashboard");
+
+  // Capture the browser's beforeinstallprompt event (skip when running as standalone/TWA)
   useEffect(() => {
+    if (isRunningAsApp()) return;
     const handler = (e) => {
       e.preventDefault();
       deferredRef.current = e;
@@ -60,12 +76,12 @@ const PWAPrompt = () => {
     localStorage.setItem("murmur-notif-asked", "1");
   };
 
-  if (dismissed) return null;
+  if (isSuppressRoute) return null;
 
   // Notification ask banner (shown first if install not visible)
   if (showNotifAsk && !showInstall) {
     return (
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[9999] w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-bottom-4 duration-300">
+      <div className="fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-bottom-4 duration-300">
         <div className="bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl shadow-soft-lg p-4 flex items-start gap-3">
           <div className="p-2 rounded-xl bg-primary/10 flex-shrink-0">
             <Bell className="w-5 h-5 text-primary" />
@@ -99,7 +115,7 @@ const PWAPrompt = () => {
   // Install banner
   if (showInstall) {
     return (
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[9999] w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-bottom-4 duration-300">
+      <div className="fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-sm animate-in slide-in-from-bottom-4 duration-300">
         <div className="bg-light-surface dark:bg-dark-surface border border-light-border dark:border-dark-border rounded-2xl shadow-soft-lg p-4 flex items-start gap-3">
           <div className="p-2 rounded-xl bg-primary/10 flex-shrink-0">
             <Smartphone className="w-5 h-5 text-primary" />

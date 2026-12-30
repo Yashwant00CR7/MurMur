@@ -1,5 +1,6 @@
 // client/src/components/EditProfileModal.jsx
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   Camera,
@@ -14,21 +15,34 @@ import {
 } from "lucide-react";
 import Avatar from "./Avatar";
 import { PRESET_AVATARS, presetToDataUrl } from "../data/avatars";
+import { useSwipeDownDismiss } from "../hooks/useSwipeDownDismiss";
 
 const EditProfileModal = ({ isOpen, onClose, currentUser, onSave }) => {
-  if (!isOpen) return null;
-
-  const [displayName, setDisplayName] = useState(currentUser.displayName || "");
-  const [username, setUsername] = useState(currentUser.username || "");
-  const [bio, setBio] = useState(currentUser.bio || "");
-  const [statusMessage, setStatusMessage] = useState(currentUser.statusMessage || "");
-  const [status, setStatus] = useState(currentUser.status || "online");
-  const [avatar, setAvatar] = useState(currentUser.avatar || "");
+  const [displayName, setDisplayName] = useState(currentUser?.displayName || "");
+  const [username, setUsername] = useState(currentUser?.username || "");
+  const [bio, setBio] = useState(currentUser?.bio || "");
+  const [statusMessage, setStatusMessage] = useState(currentUser?.statusMessage || "");
+  const [status, setStatus] = useState(currentUser?.status || "online");
+  const [avatar, setAvatar] = useState(currentUser?.avatar || "");
   const [selectedPresetId, setSelectedPresetId] = useState(null);
 
   const [customAvatarUrl, setCustomAvatarUrl] = useState("");
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [error, setError] = useState("");
+  const swipeDown = useSwipeDownDismiss({ enabled: isOpen, onClose });
+
+  useEffect(() => {
+    if (!isOpen || !currentUser) return;
+    setDisplayName(currentUser.displayName || "");
+    setUsername(currentUser.username || "");
+    setBio(currentUser.bio || "");
+    setStatusMessage(currentUser.statusMessage || "");
+    setStatus(currentUser.status || "online");
+    setAvatar(currentUser.avatar || "");
+    setError("");
+  }, [isOpen, currentUser]);
+
+  if (!isOpen) return null;
 
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
@@ -85,9 +99,18 @@ const EditProfileModal = ({ isOpen, onClose, currentUser, onSave }) => {
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-light-surface dark:bg-dark-surface rounded-3xl max-w-lg w-full p-6 sm:p-8 border border-light-border dark:border-dark-border shadow-soft-lg space-y-6 animate-in fade-in zoom-in-95 duration-150 my-8">
+  return createPortal(
+    <div
+      className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[80] flex items-center justify-center p-4 overflow-y-auto"
+      style={{ opacity: swipeDown.opacity }}
+      onClick={onClose}
+      {...swipeDown.handlers}
+    >
+      <div
+        className="bg-light-surface dark:bg-dark-surface rounded-3xl max-w-lg w-full p-6 sm:p-8 border border-light-border dark:border-dark-border shadow-soft-lg space-y-6 animate-android-sheet my-8"
+        style={swipeDown.sheetStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-light-border/80 dark:border-dark-border/80">
           <div className="flex items-center gap-2.5">
@@ -339,7 +362,8 @@ const EditProfileModal = ({ isOpen, onClose, currentUser, onSave }) => {
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
